@@ -11,10 +11,21 @@ import { checkShouldSkipRoomScoring } from '../lib/earlyAccess';
 import { cleanupFinishedRooms, isFinishedRoomExpired } from '../lib/roomCleanup';
 import {
   computePawnMovePlan,
-  getPawnSlotOffset,
-  getTileCenterPercent,
   normalizeTilePos
 } from '../lib/monopoliMotion';
+import MonopoliIsoScene from './MonopoliIsoScene';
+import MonopoliGameHud from './MonopoliGameHud';
+import MonopoliActionModals from './MonopoliActionModals';
+import {
+  isMonopoliSoundEnabled,
+  setMonopoliSoundEnabled,
+  playDiceTick,
+  playPawnHop,
+  playCashGain,
+  playCashLoss,
+  playBuildPop,
+  playSirenAlert
+} from '../lib/monopoliSfx';
 
 const BOARD_DATA = [
   { id: 0,  name: "START",               type: "corner",   side: 0 },
@@ -59,11 +70,6 @@ const BOARD_DATA = [
   { id: 39, name: "Halaman TL",          type: "property", price: 600, rent: 400, color: "bg-green-700",  side: 4 },
 ];
 
-const TILE_STRIP_COLOR = {
-  corner: 'bg-slate-600', property: '', tax: 'bg-rose-700', event: 'bg-purple-600', tod: 'bg-amber-500',
-};
-const TILE_TYPE_LABEL = { corner: '', tax: 'PAJAK', event: 'EVENT', tod: 'ToD', property: '' };
-
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const PLAYER_COLOR_OPTIONS = [
   { id: 'bg-red-500', label: 'Merah', textClass: 'text-white' },
@@ -73,59 +79,6 @@ const PLAYER_COLOR_OPTIONS = [
   { id: 'bg-purple-500', label: 'Ungu', textClass: 'text-white' },
   { id: 'bg-pink-500', label: 'Merah Muda', textClass: 'text-white' },
 ];
-
-const getOwnerTextClass = (colorId) => {
-  const opt = PLAYER_COLOR_OPTIONS.find((c) => c.id === colorId);
-  return opt ? opt.textClass : 'text-white';
-};
-
-const MONO_DICE_PIPS = {
-  1: [4],
-  2: [0, 8],
-  3: [0, 4, 8],
-  4: [0, 2, 6, 8],
-  5: [0, 2, 4, 6, 8],
-  6: [0, 2, 3, 5, 6, 8]
-};
-
-function MonopoliDice({ value = 1, shaking = false, tiltRight = false, settled = false }) {
-  const pips = MONO_DICE_PIPS[value] || MONO_DICE_PIPS[1];
-  return (
-    <div
-      className={`w-11 h-11 sm:w-14 sm:h-14 rounded-xl bg-white border-2 p-2 shadow-md transition-transform duration-75 select-none ${
-        shaking
-          ? tiltRight
-            ? 'border-amber-500 rotate-12 -translate-y-1 scale-110'
-            : 'border-amber-500 -rotate-12 translate-y-0.5 scale-105'
-          : settled
-          ? 'border-[#14532D] mono-dice-settle'
-          : 'border-[#C7BDA8]'
-      }`}
-    >
-      <div className="grid grid-cols-3 grid-rows-3 gap-0.5 sm:gap-1 w-full h-full">
-        {[0, 1, 2, 3, 4, 5, 6, 7, 8].map(idx =>
-          pips.includes(idx) ? (
-            <div
-              key={idx}
-              className={`w-full h-full rounded-full ${value === 1 && idx === 4 ? 'bg-rose-700' : 'bg-stone-900'}`}
-            />
-          ) : (
-            <div key={idx} className="w-full h-full" />
-          )
-        )}
-      </div>
-    </div>
-  );
-}
-
-const PLAYER_RING_COLOR = {
-  'bg-red-500': 'ring-red-500',
-  'bg-blue-500': 'ring-blue-500',
-  'bg-green-500': 'ring-emerald-600',
-  'bg-yellow-400': 'ring-amber-400',
-  'bg-purple-500': 'ring-purple-500',
-  'bg-pink-500': 'ring-pink-500'
-};
 
 export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode = '', onBack }) {
   const [hasPassedPrep, setHasPassedPrep] = useState(() => Boolean(initialRoomCode));
@@ -153,7 +106,6 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
   const stepHighlightTimerRef = useRef(null);
 
   const [isRolling, setIsRolling] = useState(false);
-  const [rollTick, setRollTick] = useState(0);
   const [isAnimating, setIsAnimating] = useState(false);
   const isAnimatingRef = useRef(false);
   const [dice, setDice] = useState([1, 1]);
@@ -177,11 +129,151 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
   const [activeProp, setActiveProp] = useState(null);
   const [showColorModal, setShowColorModal] = useState(false);
   const [selectedInfo, setSelectedInfo] = useState(null);
-  const [isBoardZoomed, setIsBoardZoomed] = useState(false);
   const [activeRooms, setActiveRooms] = useState([]);
   const [loadingRooms, setLoadingRooms] = useState(false);
-  const [tileSearch, setTileSearch] = useState('');
   const [rollCooldownSec, setRollCooldownSec] = useState(0);
+
+  const [cameraMode, setCameraMode] = useState('follow');
+  const [focusPlayerNim, setFocusPlayerNim] = useState('');
+  const [focusTileOverride, setFocusTileOverride] = useState(null);
+  const [focusStamp, setFocusStamp] = useState(0);
+  const [soundEnabled, setSoundEnabled] = useState(() => isMonopoliSoundEnabled());
+  const [activeEmotes, setActiveEmotes] = useState({});
+  const [cashFloat, setCashFloat] = useState(null);
+  const [eventToast, setEventToast] = useState(null);
+  const [opponentActivity, setOpponentActivity] = useState(null);
+  const [popBuildTileId, setPopBuildTileId] = useState(null);
+
+  const emoteChannelRef = useRef(null);
+  const lastEmoteSentRef = useRef(0);
+  const emoteTimersRef = useRef({});
+  const prevCashRef = useRef(null);
+  const cashFloatTimerRef = useRef(null);
+  const prevLastMsgRef = useRef('');
+  const eventToastTimerRef = useRef(null);
+  const opponentActivityTimerRef = useRef(null);
+  const popBuildTimerRef = useRef(null);
+
+  const triggerEventToast = useCallback((text, kind = 'info') => {
+    if (!text) return;
+    if (eventToastTimerRef.current) clearTimeout(eventToastTimerRef.current);
+    setEventToast({ text, kind, ts: Date.now() + Math.random() });
+    eventToastTimerRef.current = setTimeout(() => setEventToast(null), 3000);
+  }, []);
+
+  const triggerBuildPop = useCallback((tileId) => {
+    playBuildPop();
+    if (popBuildTimerRef.current) clearTimeout(popBuildTimerRef.current);
+    setPopBuildTileId(tileId);
+    popBuildTimerRef.current = setTimeout(() => setPopBuildTileId(null), 480);
+  }, []);
+
+  const toggleSound = useCallback(() => {
+    setSoundEnabled((prev) => setMonopoliSoundEnabled(!prev));
+  }, []);
+
+  const applyIncomingEmote = useCallback((payload) => {
+    if (!payload?.nim || !payload?.label) return;
+    const { nim, id, label, color, ts } = payload;
+    setActiveEmotes((prev) => ({ ...prev, [nim]: { id, label, color, ts: ts || Date.now() } }));
+    if (emoteTimersRef.current[nim]) clearTimeout(emoteTimersRef.current[nim]);
+    emoteTimersRef.current[nim] = setTimeout(() => {
+      setActiveEmotes((prev) => {
+        if (!prev[nim]) return prev;
+        const next = { ...prev };
+        delete next[nim];
+        return next;
+      });
+    }, 2400);
+  }, []);
+
+  const sendEmote = useCallback(
+    (emote) => {
+      if (!emote || !currentUser.nim) return;
+      const now = Date.now();
+      if (now - lastEmoteSentRef.current < 1500) return;
+      lastEmoteSentRef.current = now;
+      const payload = {
+        nim: currentUser.nim,
+        id: emote.id,
+        label: emote.label,
+        color: emote.color,
+        ts: now
+      };
+      if (emoteChannelRef.current) {
+        emoteChannelRef.current.send({ type: 'broadcast', event: 'emote', payload }).catch(() => {
+          applyIncomingEmote(payload);
+        });
+      } else {
+        applyIncomingEmote(payload);
+      }
+    },
+    [currentUser.nim, applyIncomingEmote]
+  );
+
+  useEffect(() => {
+    if (appState !== 'game' || !currentRoom?.id) return;
+    const ch = supabase
+      .channel(`monopoli_emote:${currentRoom.id}`, {
+        config: { broadcast: { self: true } }
+      })
+      .on('broadcast', { event: 'emote' }, ({ payload }) => {
+        applyIncomingEmote(payload);
+      })
+      .subscribe();
+    emoteChannelRef.current = ch;
+    return () => {
+      emoteChannelRef.current = null;
+      supabase.removeChannel(ch);
+      Object.values(emoteTimersRef.current).forEach((id) => clearTimeout(id));
+      emoteTimersRef.current = {};
+      setActiveEmotes({});
+    };
+  }, [appState, currentRoom?.id, applyIncomingEmote]);
+
+  useEffect(() => {
+    if (appState !== 'game') return;
+    const curCash = myState?.cash;
+    if (typeof curCash !== 'number') return;
+    if (prevCashRef.current === null) {
+      prevCashRef.current = curCash;
+      return;
+    }
+    const delta = curCash - prevCashRef.current;
+    prevCashRef.current = curCash;
+    if (!delta) return;
+
+    const isGain = delta > 0;
+    setCashFloat({
+      text: `${isGain ? '+' : '-'}Rp ${Math.abs(delta)}k`,
+      kind: isGain ? 'gain' : 'loss',
+      ts: Date.now() + Math.random()
+    });
+    if (isGain) playCashGain();
+    else playCashLoss();
+
+    if (cashFloatTimerRef.current) clearTimeout(cashFloatTimerRef.current);
+    cashFloatTimerRef.current = setTimeout(() => setCashFloat(null), 1950);
+  }, [appState, myState?.cash]);
+
+  useEffect(() => {
+    if (appState !== 'game') return;
+    const msg = myState?.last_message || '';
+    if (!msg || msg === prevLastMsgRef.current) return;
+    const isInitial = prevLastMsgRef.current === '';
+    prevLastMsgRef.current = msg;
+    if (isInitial) return;
+
+    const lower = msg.toLowerCase();
+    const kind = lower.includes('interogasi') || lower.includes('hukuman')
+      ? 'alert'
+      : lower.includes('terima sewa') || lower.includes('cair') || lower.includes('dapat dana')
+      ? 'gain'
+      : lower.includes('bayar') || lower.includes('denda')
+      ? 'loss'
+      : 'info';
+    triggerEventToast(msg, kind);
+  }, [appState, myState?.last_message, triggerEventToast]);
 
   useEffect(() => {
     if (rollCooldownSec <= 0) return;
@@ -549,6 +641,15 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
     setSelectedInfo(null);
     clearAllMotionTimers();
     prevRemotePosRef.current = {};
+    prevCashRef.current = null;
+    prevLastMsgRef.current = '';
+    setCashFloat(null);
+    setEventToast(null);
+    setOpponentActivity(null);
+    setPopBuildTileId(null);
+    setCameraMode('follow');
+    setFocusPlayerNim('');
+    setFocusTileOverride(null);
     setPlayerAnimPos({});
     setPawnMotion({});
     setStepHighlight(null);
@@ -617,6 +718,16 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
         } else if (prevPos !== targetPos) {
           prevRemotePosRef.current[pl.nim] = targetPos;
           animateRemotePlayer(pl.nim, prevPos, targetPos);
+          const tileName = BOARD_DATA[targetPos]?.name || `Petak #${targetPos}`;
+          setOpponentActivity({
+            nim: pl.nim,
+            nama: String(pl.nama || 'Teman').split(' ')[0],
+            tileId: targetPos,
+            tileName,
+            ts: Date.now()
+          });
+          if (opponentActivityTimerRef.current) clearTimeout(opponentActivityTimerRef.current);
+          opponentActivityTimerRef.current = setTimeout(() => setOpponentActivity(null), 6000);
         }
       });
       if (Object.keys(initialPosSync).length > 0) {
@@ -674,6 +785,11 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
     () => () => {
       clearInterval(journeyTimer.current);
       clearAllMotionTimers();
+      if (eventToastTimerRef.current) clearTimeout(eventToastTimerRef.current);
+      if (cashFloatTimerRef.current) clearTimeout(cashFloatTimerRef.current);
+      if (opponentActivityTimerRef.current) clearTimeout(opponentActivityTimerRef.current);
+      if (popBuildTimerRef.current) clearTimeout(popBuildTimerRef.current);
+      Object.values(emoteTimersRef.current).forEach((id) => clearTimeout(id));
     },
     [clearAllMotionTimers]
   );
@@ -836,6 +952,8 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
     }
     setMyState(prev => ({ ...prev, cash: newCash }));
     await supabase.from('monopoli_players').update({ cash: newCash }).match({ nim: currentUser.nim, room_id: currentRoom.id });
+    triggerBuildPop(activeTile.id);
+    triggerEventToast(`Berhasil membeli ${activeTile.name}!`, 'gain');
     updateRoomActivity();
     setShowBuyModal(false);
     isTransacting.current = false;
@@ -857,6 +975,11 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
     setMyState(prev => ({ ...prev, cash: newCash }));
     await supabase.from('monopoli_properties').update({ upgrade_level: newLevel }).match(matchFilter);
     await supabase.from('monopoli_players').update({ cash: newCash }).match({ nim: currentUser.nim, room_id: currentRoom.id });
+    triggerBuildPop(activeTile.id);
+    triggerEventToast(
+      `${activeTile.name} naik ke ${newLevel >= 5 ? 'Apartemen' : `Rumah Lvl ${newLevel}`}!`,
+      'gain'
+    );
     updateRoomActivity();
     setShowUpgradeModal(false);
     isTransacting.current = false;
@@ -877,6 +1000,7 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
     setMyState(prev => ({ ...prev, cash: newCash }));
     await supabase.from('monopoli_properties').delete().match(matchFilter);
     await supabase.from('monopoli_players').update({ cash: newCash }).match({ nim: currentUser.nim, room_id: currentRoom.id });
+    triggerEventToast(`${tile.name} dijual (+Rp ${sellPrice}k)`, 'info');
     updateRoomActivity();
     isTransacting.current = false;
     loadGameData();
@@ -888,17 +1012,36 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
     setSelectedInfo({ ...tile, prop, owner });
   };
 
+  const handleSelectTileFromDrawer = (tile) => {
+    handleTileClick(tile);
+    setFocusTileOverride(tile.id);
+    setCameraMode('free');
+    setFocusStamp((s) => s + 1);
+  };
+
   const startSpin = (type) => {
     setTodType(type); setIsSpinning(true);
     const bank = type === 'TRUTH' ? todBank.truth : todBank.dare;
-    intervalRef.current = setInterval(() => setSpinningText(bank[Math.floor(Math.random() * bank.length)]), 80);
+    intervalRef.current = setInterval(() => {
+      playDiceTick();
+      setSpinningText(bank[Math.floor(Math.random() * bank.length)]);
+    }, 80);
   };
-  const stopSpin = () => { clearInterval(intervalRef.current); setIsSpinning(false); setTodQuestion(spinningText); };
+  const stopSpin = () => {
+    clearInterval(intervalRef.current);
+    setIsSpinning(false);
+    setTodQuestion(spinningText);
+    playBuildPop();
+  };
 
   const hasPendingActionModal = showBuyModal || showUpgradeModal || showEventCard || showToD || showColorModal;
 
   const rollDice = async () => {
     if (isRolling || isAnimating || !myState || myState.is_bankrupt || rollCooldownSec > 0 || hasPendingActionModal) return;
+
+    setFocusPlayerNim(currentUser.nim);
+    setFocusTileOverride(null);
+    setCameraMode('follow');
 
     if (myState.skip_turn > 0) {
       const sisaHukuman = myState.skip_turn - 1;
@@ -914,11 +1057,10 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
     }
 
     setIsRolling(true);
-    setRollTick(0);
     let counter = 0;
     const iv = setInterval(() => {
       counter++;
-      setRollTick(counter);
+      playDiceTick();
       setDice([Math.floor(Math.random() * 6) + 1, Math.floor(Math.random() * 6) + 1]);
       if (counter >= 12) { clearInterval(iv); finishRoll(); }
     }, 75);
@@ -930,6 +1072,7 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
 
     if (tile.id === 30) {
       landedPos = 10;
+      playSirenAlert();
       setMyAnimPos(10);
       triggerPawnStep(currentUser.nim, 10, 'swoop');
       if (!prefersReducedMotion()) {
@@ -1018,6 +1161,7 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
     animPos = startPos;
     for (let i = 0; i < totalSteps; i++) {
       animPos = (animPos + 1) % 40;
+      playPawnHop(i);
       setMyAnimPos(animPos);
       triggerPawnStep(currentUser.nim, animPos, 'step');
       if (!reducedMotion) await sleep(215);
@@ -1059,8 +1203,10 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
               backSteps.push(cursor);
             }
             if (backSteps.length > 0) startJourney(backSteps);
-            for (const stepPos of backSteps) {
+            for (let bIdx = 0; bIdx < backSteps.length; bIdx += 1) {
+              const stepPos = backSteps[bIdx];
               finalPos = stepPos;
+              playPawnHop(bIdx);
               setMyAnimPos(finalPos);
               triggerPawnStep(currentUser.nim, finalPos, 'step');
               if (!reducedMotion) await sleep(215);
@@ -1153,15 +1299,6 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
       );
     }
     return normalizeTilePos(playerAnimPos[player.nim] ?? player.pos ?? 0);
-  };
-
-  const getStripColor = (tile) => tile.type === 'property' ? tile.color : (TILE_STRIP_COLOR[tile.type] || 'bg-[#E7DFCE]');
-
-  const getTextStyle = (tile) => {
-    if (tile.type === 'corner') return {};
-    if (tile.side === 2) return { writingMode: 'vertical-rl', transform: 'rotate(180deg)' };
-    if (tile.side === 4) return { writingMode: 'vertical-rl' };
-    return {};
   };
 
   if (roomIssue) {
@@ -1516,755 +1653,155 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
     );
   }
 
-  const journeyTile = journeyLog.length > 0 ? BOARD_DATA[journeyLog[Math.min(journeyIdx, journeyLog.length - 1)]] : null;
-  const currentPosTile = BOARD_DATA[myState?.pos ?? 0];
-
-  const renderTileInfoPanel = () => (
-    <div className="w-full bg-white p-4 rounded-2xl border border-[#DED6C6]">
-      {selectedInfo ? (
-        <div className="text-stone-900">
-          <div className="flex items-center gap-2 mb-2">
-            <div className={`w-3.5 h-3.5 rounded-sm shrink-0 ${getStripColor(selectedInfo)}`}/>
-            <h3 className="font-bold text-stone-900 text-base leading-tight">
-              Petak #{selectedInfo.id}: {selectedInfo.name}
-            </h3>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5 text-xs">
-            {selectedInfo.price && <p className="text-stone-600">Harga: <span className="font-mono font-bold text-stone-900">Rp {selectedInfo.price}k</span></p>}
-            {selectedInfo.rent  && <p className="text-stone-600">Sewa: <span className="font-mono font-bold text-stone-900">Rp {selectedInfo.rent}k</span></p>}
-            {selectedInfo.prop && <>
-              <p className="text-stone-600">Pemilik: <span className="font-bold text-stone-900">{selectedInfo.owner?.nama||'...'}</span></p>
-              <p className="text-stone-600">Bangunan: <span className="font-bold text-green-800">{selectedInfo.prop.upgrade_level>=5?'Apartemen':'Rumah Lvl '+(selectedInfo.prop.upgrade_level||0)}</span></p>
-            </>}
-          </div>
-          {!selectedInfo.prop && selectedInfo.type==='property' && myState?.pos === selectedInfo.id && (
-            <button
-              type="button"
-              onClick={()=>{setActiveTile(selectedInfo);setShowBuyModal(true);}}
-              className="mt-3 w-full min-h-[44px] py-2.5 bg-green-900 hover:bg-green-800 text-white rounded-xl font-bold text-xs transition-colors"
-            >
-              Beli Properti Ini
-            </button>
-          )}
-        </div>
-      ) : (
-        <p className="text-stone-600 text-center py-3 font-medium text-xs leading-relaxed">
-          Klik petak di papan atau pilih lewat daftar di bawah untuk melihat harga, sewa, dan pemilik properti.
-        </p>
-      )}
-    </div>
+  const activeFocusNim = focusPlayerNim || currentUser.nim;
+  const focusedPlayer = players.find((p) => p.nim === activeFocusNim) || null;
+  const myDisplayPos = normalizeTilePos(
+    isAnimating ? (myAnimPos ?? myState?.pos ?? 0) : (myState?.pos ?? 0)
   );
+  const focusTileId =
+    cameraMode === 'free' && focusTileOverride !== null
+      ? focusTileOverride
+      : focusedPlayer
+      ? getDisplayPos(focusedPlayer)
+      : myDisplayPos;
+
+  const handleFocusPlayer = (nim) => {
+    const isMe = nim === currentUser.nim;
+    setFocusPlayerNim(nim);
+    setFocusTileOverride(null);
+    setCameraMode(isMe ? 'follow' : 'free');
+    setFocusStamp((s) => s + 1);
+  };
+
+  const handleRefocusMe = () => {
+    setFocusPlayerNim(currentUser.nim);
+    setFocusTileOverride(null);
+    setCameraMode('follow');
+    setFocusStamp((s) => s + 1);
+  };
+
+  const handleToggleOverview = () => {
+    setFocusTileOverride(null);
+    setCameraMode((prev) => (prev === 'overview' ? 'follow' : 'overview'));
+    if (cameraMode === 'overview') {
+      setFocusPlayerNim(currentUser.nim);
+    }
+  };
+
+  const handlePeekOpponent = (activity) => {
+    if (!activity) return;
+    setFocusPlayerNim(activity.nim);
+    setFocusTileOverride(activity.tileId);
+    setCameraMode('free');
+    setFocusStamp((s) => s + 1);
+  };
+
+  const handleCameraModeChange = (nextMode) => {
+    setCameraMode(nextMode);
+    if (nextMode === 'follow') {
+      setFocusPlayerNim(currentUser.nim);
+      setFocusTileOverride(null);
+    }
+  };
 
   return (
-    <div className="w-full max-w-6xl mx-auto bg-[#F8F6F1] text-zinc-900 pb-16">
-      {connectionStatus !== 'online' && (
-        <div role="status" className="mb-3 px-4 py-2.5 rounded-xl bg-amber-100 border border-amber-300 text-amber-950 text-xs font-mono font-bold text-center">
-          {connectionStatus === 'offline'
-            ? 'Koneksi terputus. Data papan akan otomatis disinkronkan saat internet kembali.'
-            : 'Sedang menyinkronkan ulang data papan...'}
-        </div>
-      )}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start lg:items-stretch">
+    <div className="w-full max-w-6xl mx-auto pb-8">
+      <MonopoliIsoScene
+        boardData={BOARD_DATA}
+        players={players}
+        properties={properties}
+        currentNim={currentUser.nim}
+        getDisplayPos={getDisplayPos}
+        pawnMotion={pawnMotion}
+        selectedTileId={selectedInfo?.id ?? null}
+        stepHighlight={stepHighlight}
+        popBuildTileId={popBuildTileId}
+        activeEmotes={activeEmotes}
+        cashFloat={cashFloat}
+        cameraMode={cameraMode}
+        focusTileId={focusTileId}
+        focusStamp={focusStamp}
+        onCameraModeChange={handleCameraModeChange}
+        onSelectTile={handleTileClick}
+      >
+        <MonopoliGameHud
+          roomId={currentRoom?.id || ''}
+          connectionStatus={connectionStatus}
+          boardData={BOARD_DATA}
+          players={players}
+          properties={properties}
+          currentUser={currentUser}
+          myState={myState}
+          getPlayerAvatarConfig={getPlayerAvatarConfig}
+          getDisplayPos={getDisplayPos}
+          focusPlayerNim={activeFocusNim}
+          cameraMode={cameraMode}
+          onFocusPlayer={handleFocusPlayer}
+          onRefocusMe={handleRefocusMe}
+          onToggleOverview={handleToggleOverview}
+          soundEnabled={soundEnabled}
+          onToggleSound={toggleSound}
+          onSendEmote={sendEmote}
+          activeEmotes={activeEmotes}
+          opponentActivity={opponentActivity}
+          onPeekOpponent={handlePeekOpponent}
+          eventToast={eventToast}
+          selectedInfo={selectedInfo}
+          onSelectTile={handleSelectTileFromDrawer}
+          onCloseSelectedTile={() => setSelectedInfo(null)}
+          onBuySelectedTile={(tile) => {
+            setActiveTile(tile);
+            setShowBuyModal(true);
+          }}
+          onOpenAssets={() => setShowAssetsModal(true)}
+          onDeclareBankrupt={declareBankrupt}
+          dice={dice}
+          isRolling={isRolling}
+          isAnimating={isAnimating}
+          journeyIdx={journeyIdx}
+          journeyTotal={journeyLog.length}
+          rollCooldownSec={rollCooldownSec}
+          hasPendingActionModal={hasPendingActionModal}
+          onRollDice={rollDice}
+        />
 
-        {/* KOLOM KIRI (DESKTOP): PAPAN MONOPOLI BESAR */}
-        <div className="lg:col-span-8 w-full">
-          {/* Header ringkas khusus HP (< lg) */}
-          <div className="lg:hidden w-full flex flex-wrap justify-between items-center gap-3 mb-3 bg-[#FFFDF9] p-4 rounded-2xl border border-[#DED8CA]">
-            <div>
-              <div className="flex items-center gap-2.5">
-                <PlayerAvatar
-                  config={getPlayerAvatarConfig(currentUser.nim)}
-                  seed={currentUser.nim}
-                  className="w-9 h-9 border border-slate-900"
-                  alt={currentUser.nama}
-                />
-                <h2 className="text-emerald-900 font-bold text-base">
-                  {currentUser.nama} {myState?.is_bankrupt && <span className="text-rose-700">(Bangkrut)</span>}
-                </h2>
-              </div>
-              <div className="flex flex-wrap gap-2 mt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAssetsModal(true)}
-                  className="text-xs bg-amber-400 hover:bg-amber-300 px-3.5 py-2 min-h-[44px] rounded-xl text-slate-950 font-bold transition-colors"
-                >
-                  Aset Propertiku ({properties.filter(p => p.owner_nim === currentUser.nim).length})
-                </button>
-                {!myState?.is_bankrupt && (
-                  <button
-                    type="button"
-                    onClick={declareBankrupt}
-                    className="text-xs bg-rose-700 hover:bg-rose-600 px-3.5 py-2 min-h-[44px] rounded-xl text-white font-bold transition-colors"
-                  >
-                    Menyerah
-                  </button>
-                )}
-              </div>
-            </div>
-            <div className="text-right">
-              <p className="text-xs text-stone-600 uppercase font-mono font-bold">Saldo Kas</p>
-              <p className={`text-xl font-mono font-bold ${(myState?.cash ?? 0) < 0 ? 'text-rose-700' : 'text-green-900'}`}>
-                Rp {myState?.cash ?? 0}k
-              </p>
-            </div>
-          </div>
-
-          <div className="flex justify-between items-center mb-2 lg:hidden">
-            <span className="text-xs font-mono text-stone-600">
-              Posisi: <strong className="text-stone-900">#{currentPosTile?.id} {currentPosTile?.name}</strong>
-            </span>
-            <button
-              type="button"
-              onClick={() => setIsBoardZoomed(prev => !prev)}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white hover:bg-[#F3EDE0] border border-[#C7BDA8] text-xs font-mono font-bold text-green-900 transition-colors"
-            >
-              {isBoardZoomed ? 'Ukuran Normal' : 'Perbesar Papan'}
-            </button>
-          </div>
-
-          <div className={isBoardZoomed ? 'overflow-x-auto pb-2 rounded-2xl touch-pan-x touch-pan-y' : ''}>
-            <div className={`relative aspect-square bg-[#E7DFCE] p-1.5 rounded-2xl border border-[#C7BDA8] ${isBoardZoomed ? 'min-w-[700px] w-[700px]' : 'w-full'}`}>
-
-              <div className="relative h-full w-full">
-              <div className="grid grid-cols-11 grid-rows-11 h-full w-full gap-[2px]">
-              {BOARD_DATA.map((tile) => {
-                let area;
-                if (tile.id===0)        area='11/11';
-                else if(tile.id<=9)    area=`11/${11-tile.id}`;
-                else if(tile.id===10)  area='11/1';
-                else if(tile.id<=19)   area=`${21-tile.id}/1`;
-                else if(tile.id===20)  area='1/1';
-                else if(tile.id<=29)   area=`1/${tile.id-19}`;
-                else if(tile.id===30)  area='1/11';
-                else                   area=`${tile.id-29}/11`;
-
-                const prop = properties.find(p=>p.tile_id===tile.id);
-                const owner = players.find(pl=>pl.nim===prop?.owner_nim);
-                const isCorner = tile.type==='corner';
-                const stripColor = getStripColor(tile);
-                const bgClass = owner ? `${owner.color} bg-opacity-25` : isCorner ? 'bg-[#F3EDE0]' : 'bg-white';
-                const tileHighlight =
-                  stepHighlight && stepHighlight.tileId === tile.id
-                    ? stepHighlight.kind === 'land'
-                      ? 'mono-tile-land'
-                      : 'mono-tile-step'
-                    : '';
-
-                const stripPos =
-                  tile.side===1 ? 'top-0 left-0 right-0 h-[5px]' :
-                  tile.side===2 ? 'top-0 right-0 bottom-0 w-[5px]' :
-                  tile.side===3 ? 'bottom-0 left-0 right-0 h-[5px]' :
-                  tile.side===4 ? 'top-0 left-0 bottom-0 w-[5px]' : '';
-
-                const textStyle = getTextStyle(tile);
-                const typeLabel = TILE_TYPE_LABEL[tile.type];
-                const isVertical = tile.side===2 || tile.side===4;
-
-                return (
-                  <button
-                    key={tile.id}
-                    type="button"
-                    aria-label={`Petak ${tile.id}: ${tile.name}${tile.price ? `, Harga Rp ${tile.price}k` : ''}`}
-                    onClick={() => handleTileClick(tile)}
-                    style={{gridArea:area}}
-                    className={`relative flex flex-col items-center justify-center cursor-pointer overflow-hidden border border-[#DED6C6] ${bgClass} ${tileHighlight} hover:bg-[#FAF6EE] transition-colors p-0.5 ${selectedInfo?.id === tile.id ? 'ring-2 ring-green-900 z-10' : ''}`}
-                  >
-                    {!isCorner && <div className={`absolute ${stripPos} ${stripColor} pointer-events-none`}/>}
-
-                    {/* Teks petak */}
-                    <div style={textStyle} className="flex-1 w-full h-full flex items-center justify-center overflow-hidden p-[2px]">
-                      <div
-                        className={`text-stone-900 font-bold text-center leading-tight overflow-hidden ${
-                          isBoardZoomed
-                            ? (isCorner ? 'text-[10px]' : 'text-[9px]')
-                            : (isCorner ? 'text-[6.5px] sm:text-[8.5px] lg:text-[9.5px]' : 'text-[5.5px] sm:text-[7.5px] lg:text-[8.5px]')
-                        }`}
-                        style={{
-                          lineHeight: 1.12,
-                          wordBreak: 'break-word',
-                          hyphens: 'auto',
-                          display: '-webkit-box',
-                          WebkitLineClamp: isVertical ? 999 : 4,
-                          WebkitBoxOrient: 'vertical',
-                          overflow: 'hidden',
-                          maxWidth: '100%',
-                          maxHeight: '100%',
-                        }}
-                      >
-                        {typeLabel && (
-                          <span className="block text-[4.5px] sm:text-[6.5px] lg:text-[7px] tracking-wide font-extrabold text-amber-800">
-                            {typeLabel}
-                          </span>
-                        )}
-                        {tile.name}
-                        {tile.price && (
-                          <span className="hidden lg:block text-[7px] font-mono font-semibold text-stone-500 mt-0.5">
-                            {tile.price}k
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {prop && (
-                      <span className="absolute bottom-0.5 right-0.5 text-amber-900 bg-amber-200/90 px-0.5 rounded font-bold text-[6px] sm:text-[7px]">
-                        {prop.upgrade_level>=5?'APT':`L${prop.upgrade_level||0}`}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-              </div>
-
-              {/* Persistent Board-Level Pawn Layer: smooth tile-to-tile hop & cross-board swoop */}
-              <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-30">
-                {(() => {
-                  const tileGroups = new Map();
-                  players.forEach((pl) => {
-                    const pos = getDisplayPos(pl);
-                    if (!tileGroups.has(pos)) tileGroups.set(pos, []);
-                    tileGroups.get(pos).push(pl.nim);
-                  });
-
-                  return players.map((p) => {
-                    const pos = getDisplayPos(p);
-                    const group = tileGroups.get(pos) || [p.nim];
-                    const slotIdx = Math.max(0, group.indexOf(p.nim));
-                    const center = getTileCenterPercent(pos);
-                    const offset = getPawnSlotOffset(slotIdx, group.length);
-                    const motion = pawnMotion[p.nim] || null;
-                    const isSwoop = motion?.mode === 'swoop';
-                    const isStep = motion?.mode === 'step';
-                    const hopParity = (motion?.tick || 0) % 2 === 0 ? 'a' : 'b';
-                    const isMe = p.nim === currentUser.nim;
-
-                    return (
-                      <div
-                        key={p.nim}
-                        title={p.nama}
-                        style={{
-                          left: `${center.x + offset.dx}%`,
-                          top: `${center.y + offset.dy}%`
-                        }}
-                        className={`mono-pawn-wrap ${isSwoop ? 'mono-pawn-wrap-swoop' : ''} ${
-                          motion ? 'z-40' : isMe ? 'z-[35]' : 'z-30'
-                        }`}
-                      >
-                        <div className={`relative flex flex-col items-center ${p.is_bankrupt ? 'opacity-45 grayscale' : ''}`}>
-                          {motion && (
-                            <span className="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-stone-900/90 text-[#FAF6EE] font-mono text-[9px] sm:text-[10px] font-bold leading-none whitespace-nowrap shadow-sm">
-                              {p.nama?.split(' ')[0]}
-                            </span>
-                          )}
-                          <div
-                            className={`rounded-full ring-2 ${PLAYER_RING_COLOR[p.color] || 'ring-slate-900'} border border-white bg-white shadow-sm ${
-                              isSwoop ? 'mono-pawn-swoop' : isStep ? `mono-pawn-hop-${hopParity}` : ''
-                            }`}
-                          >
-                            <PlayerAvatar
-                              config={getPlayerAvatarConfig(p.nim)}
-                              seed={p.nim}
-                              className={isBoardZoomed ? 'w-6 h-6' : 'w-4 h-4 sm:w-5 sm:h-5 lg:w-6 lg:h-6'}
-                              alt={p.nama}
-                            />
-                          </div>
-                          <div
-                            className={`mt-[1px] h-[3px] w-3 sm:w-4 rounded-full bg-stone-950/35 ${
-                              isSwoop ? 'mono-shadow-swoop' : isStep ? `mono-shadow-hop-${hopParity}` : ''
-                            }`}
-                          />
-                        </div>
-                      </div>
-                    );
-                  });
-                })()}
-              </div>
-              </div>
-
-              {/* PANEL TENGAH */}
-              <div
-                className="absolute z-20 bg-[#FAF6EE] rounded-xl border border-[#DED6C6] overflow-hidden flex flex-col"
-                style={{ inset: 'calc(100% / 11 + 3px)' }}
-              >
-                {isRolling ? (
-                  <div className="flex-1 flex flex-col items-center justify-center gap-3 px-3 py-2">
-                    <span className="text-xs sm:text-sm font-mono font-bold text-amber-800 uppercase tracking-wider">
-                      Mengocok Dadu...
-                    </span>
-                    <div className="flex items-center justify-center gap-3 sm:gap-4 my-1">
-                      <MonopoliDice value={dice[0]} shaking={true} tiltRight={rollTick % 2 === 0} />
-                      <MonopoliDice value={dice[1]} shaking={true} tiltRight={rollTick % 2 !== 0} />
-                    </div>
-                    <span className="text-xs font-mono font-bold text-stone-600">
-                      Total sementara: {dice[0] + dice[1]}
-                    </span>
-                  </div>
-                ) : isAnimating && journeyTile ? (
-                  <div className="flex-1 flex flex-col items-center justify-center gap-1.5 px-3 py-2">
-                    <div className={`w-full h-2 rounded-sm ${getStripColor(journeyTile)} shrink-0`}/>
-
-                    <span className="text-stone-600 font-mono font-bold text-xs">
-                      Langkah {journeyIdx+1}/{journeyLog.length}
-                    </span>
-
-                    <span className="font-bold text-stone-900 text-center leading-tight px-1 text-sm sm:text-base">
-                      {journeyTile.name}
-                    </span>
-
-                    {journeyTile.price && (
-                      <span className="text-amber-800 font-mono font-bold text-xs sm:text-sm">Rp {journeyTile.price}k</span>
-                    )}
-
-                    <div className="flex gap-2.5 mt-1">
-                      <MonopoliDice value={dice[0]} settled={true} />
-                      <MonopoliDice value={dice[1]} settled={true} />
-                    </div>
-
-                    <div className="w-full max-w-xs px-3 mt-1">
-                      <div className="h-2 bg-[#E7DFCE] rounded-full overflow-hidden">
-                        <div className="h-full bg-green-800 rounded-full transition-all duration-200"
-                          style={{width:`${((journeyIdx+1)/journeyLog.length)*100}%`}}/>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex-1 flex flex-col items-center justify-center gap-2.5 p-3 sm:p-6">
-                    <h2 className="text-sm sm:text-lg font-bold text-stone-900 text-center">
-                      Monopoli Kampus TL 2016
-                    </h2>
-                    {currentPosTile && (
-                      <div className="bg-white border border-[#DED6C6] px-3 py-1.5 rounded-lg text-center">
-                        <span className="text-[11px] sm:text-xs text-stone-600">Posisi Kamu: </span>
-                        <strong className="text-[11px] sm:text-xs text-green-900">#{currentPosTile.id} {currentPosTile.name}</strong>
-                      </div>
-                    )}
-                    {myState?.last_message ? (
-                      <p className="text-stone-800 font-semibold text-center px-2 text-xs sm:text-sm leading-snug max-w-sm">
-                        {myState.last_message}
-                      </p>
-                    ) : (
-                      <p className="text-stone-600 text-center text-xs sm:text-sm">
-                        Tekan tombol Lempar Dadu untuk mulai melangkah.
-                      </p>
-                    )}
-
-                    <div className="flex flex-wrap gap-1.5 sm:gap-2 justify-center mt-1">
-                      {players.filter(p=>!p.is_bankrupt).map(p=>(
-                        <div key={p.nim} className="flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-xl border border-slate-200">
-                          <div className={`rounded-full ring-2 ${PLAYER_RING_COLOR[p.color] || 'ring-slate-400'}`}>
-                            <PlayerAvatar
-                              config={getPlayerAvatarConfig(p.nim)}
-                              seed={p.nim}
-                              className="w-4 h-4 sm:w-5 sm:h-5"
-                              alt={p.nama}
-                            />
-                          </div>
-                          <span className="text-slate-900 text-[10px] sm:text-xs font-semibold">{p.nama.split(' ')[0]}</span>
-                          <span className="text-emerald-800 font-mono text-[10px] sm:text-xs font-bold">{p.cash}k</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-            </div>
-          </div>
-        </div>
-
-        {/* KOLOM KANAN (DESKTOP) / BAWAH (HP): KONTROL & DETAIL PETAK */}
-        <div className="lg:col-span-4 w-full flex flex-col gap-4 lg:h-0 lg:min-h-full">
-          {/* Kartu Pemain & Saldo Desktop */}
-          <div className="hidden lg:block bg-white p-5 rounded-2xl border border-slate-200">
-            <div className="flex justify-between items-start gap-3 mb-4">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <PlayerAvatar
-                  config={getPlayerAvatarConfig(currentUser.nim)}
-                  seed={currentUser.nim}
-                  className="w-10 h-10 border border-slate-900"
-                  alt={currentUser.nama}
-                />
-                <div className="min-w-0">
-                  <h2 className="text-slate-900 font-bold text-base leading-tight truncate">
-                    {currentUser.nama}
-                  </h2>
-                  {myState?.is_bankrupt && <span className="text-xs font-bold text-rose-700">Status: Bangkrut</span>}
-                </div>
-              </div>
-              <div className="text-right shrink-0">
-                <p className="text-xs text-stone-500 uppercase font-mono font-bold">Saldo Kas</p>
-                <p className={`text-2xl font-mono font-bold ${(myState?.cash ?? 0) < 0 ? 'text-rose-700' : 'text-green-900'}`}>
-                  Rp {myState?.cash ?? 0}k
-                </p>
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setShowAssetsModal(true)}
-                className="flex-1 text-xs bg-amber-400 hover:bg-amber-300 px-3 py-2.5 min-h-[44px] rounded-xl text-slate-950 font-bold transition-colors"
-              >
-                Aset Properti ({properties.filter(p => p.owner_nim === currentUser.nim).length})
-              </button>
-              {!myState?.is_bankrupt && (
-                <button
-                  type="button"
-                  onClick={declareBankrupt}
-                  className="text-xs bg-rose-700 hover:bg-rose-600 px-4 py-2.5 min-h-[44px] rounded-xl text-white font-bold transition-colors"
-                >
-                  Menyerah
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Tombol Lempar Dadu */}
-          <button
-            type="button"
-            onClick={rollDice}
-            disabled={isRolling || isAnimating || myState?.is_bankrupt || rollCooldownSec > 0 || hasPendingActionModal}
-            className={`w-full min-h-[52px] font-bold py-4 rounded-xl transition-colors text-base ${
-              isRolling || isAnimating || myState?.is_bankrupt || rollCooldownSec > 0 || hasPendingActionModal
-                ? 'bg-[#E5DFD2] text-zinc-700 cursor-not-allowed'
-                : 'bg-[#14532D] hover:bg-[#166534] text-white'
-            }`}
-          >
-            {isRolling
-              ? 'Mengocok Dadu...'
-              : isAnimating
-              ? `Dadu: ${dice[0]} + ${dice[1]} = ${dice[0]+dice[1]} Langkah`
-              : hasPendingActionModal
-              ? 'Selesaikan Aksi Petak Dahulu'
-              : rollCooldownSec > 0
-              ? `Tunggu Jeda Giliran (${rollCooldownSec}d)`
-              : 'Lempar Dadu Sekarang'}
-          </button>
-
-          {/* Detail Petak */}
-          {renderTileInfoPanel()}
-
-          {/* Daftar Petak Interaktif (Non-Dropdown) */}
-          <div className="w-full bg-white p-4 rounded-2xl border border-[#DED6C6] lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
-            <div className="flex items-center justify-between gap-2 mb-2.5 shrink-0">
-              <label htmlFor="tile-search-input" className="text-xs font-bold text-stone-800">
-                Daftar Petak Papan (40 Petak)
-              </label>
-              <span className="text-[11px] font-mono text-stone-500">Klik untuk detail</span>
-            </div>
-            <input
-              id="tile-search-input"
-              type="text"
-              value={tileSearch}
-              onChange={(e) => setTileSearch(e.target.value)}
-              placeholder="Cari nama petak..."
-              className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#C7BDA8] rounded-xl px-3 py-2 text-base sm:text-xs text-stone-900 placeholder:text-stone-400 focus:border-green-800 mb-2.5 shrink-0"
-            />
-            <div className="max-h-[260px] lg:max-h-none lg:flex-1 overflow-y-auto divide-y divide-[#EDE6D8] border border-[#DED6C6] rounded-xl bg-[#FAF6EE]">
-              {BOARD_DATA.filter((t) =>
-                t.name.toLowerCase().includes(tileSearch.trim().toLowerCase()) ||
-                t.id.toString() === tileSearch.trim()
-              ).map((t) => {
-                const prop = properties.find((p) => p.tile_id === t.id);
-                const owner = players.find((pl) => pl.nim === prop?.owner_nim);
-                const isSelected = selectedInfo?.id === t.id;
-                const ownerText = owner ? getOwnerTextClass(owner.color) : '';
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => handleTileClick(t)}
-                    className={`w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors ${
-                      owner
-                        ? `${owner.color || 'bg-blue-500'} ${ownerText} ${isSelected ? 'ring-2 ring-inset ring-stone-950' : ''}`
-                        : isSelected
-                        ? 'bg-[#E7DFCE] font-bold text-stone-900'
-                        : 'bg-white hover:bg-[#FAF6EE] text-stone-900'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className={`w-1.5 h-5 rounded-sm shrink-0 ${getStripColor(t)}`} />
-                      <span className={`font-mono text-[11px] shrink-0 ${owner ? 'opacity-85' : 'text-stone-500'}`}>#{t.id}</span>
-                      <span className="text-xs font-semibold truncate">{t.name}</span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {owner && (
-                        <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/15">
-                          {owner.nama.split(' ')[0]}
-                        </span>
-                      )}
-                      {t.price && (
-                        <span className={`font-mono text-[11px] font-bold ${owner ? '' : 'text-green-900'}`}>
-                          {t.price}k
-                        </span>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-      </div>
-
-      {/* MODAL: PILIH WARNA */}
-      {showColorModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/60 backdrop-blur-[2px] p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="color-modal-title"
-        >
-          <div className="bg-white p-6 md:p-8 rounded-2xl w-full max-w-sm text-center border border-[#DED6C6] shadow-xl">
-            <h2 id="color-modal-title" className="text-2xl font-bold mb-2 text-stone-900">Pilih Warna Bidak</h2>
-            <p className="text-stone-600 text-xs mb-6">Pilih warna penanda bidakmu di papan permainan:</p>
-            <div className="grid grid-cols-2 gap-3">
-              {PLAYER_COLOR_OPTIONS.map(c => {
-                const takenBy = players.find(p => p.nim !== currentUser.nim && p.color === c.id);
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    disabled={Boolean(takenBy)}
-                    aria-label={`Pilih warna bidak ${c.label}`}
-                    onClick={() => selectColor(c.id)}
-                    className={`min-h-[48px] w-full rounded-xl ${c.id} ${c.textClass} font-bold text-sm border-2 border-white shadow-md hover:opacity-95 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed`}
-                  >
-                    {takenBy ? `${c.label} (${takenBy.nama.split(' ')[0]})` : c.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: ASET */}
-      {showAssetsModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/60 backdrop-blur-[2px] p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="assets-modal-title"
-          onClick={() => setShowAssetsModal(false)}
-        >
-          <div
-            className="bg-white p-6 rounded-2xl w-full max-w-sm text-center border border-[#DED6C6] shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 id="assets-modal-title" className="text-xl font-bold mb-4 text-stone-900">Aset Properti Kamu</h2>
-            <div className="max-h-60 overflow-y-auto mb-5 pr-1 flex flex-col gap-2.5">
-              {properties.filter(p=>p.owner_nim===currentUser.nim).map(prop=>{
-                const tile=BOARD_DATA.find(t=>t.id===prop.tile_id);
-                const sp=Math.floor(tile.price*0.75);
-                return (
-                  <div key={prop.id||prop.tile_id} className="flex justify-between items-center bg-[#FAF6EE] p-3 rounded-xl text-left border border-[#DED6C6]">
-                    <div className="flex flex-col flex-1 pr-2">
-                      <span className="text-sm font-bold text-stone-900 leading-tight">{tile.name}</span>
-                      <span className="text-xs font-mono text-stone-600">
-                        {prop.upgrade_level>=5?'Apartemen':'Rumah Lvl '+(prop.upgrade_level||0)}
-                      </span>
-                    </div>
-                    {!myState?.is_bankrupt && (
-                      <button
-                        type="button"
-                        onClick={e=>sellProperty(prop,e)}
-                        className="px-3 py-2 min-h-[44px] bg-rose-700 hover:bg-rose-600 text-xs font-bold rounded-lg text-white transition-colors"
-                      >
-                        Jual (+{sp}k)
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-              {properties.filter(p=>p.owner_nim===currentUser.nim).length===0 && (
-                <p className="text-sm text-stone-600 py-6 bg-[#FAF6EE] rounded-xl border border-[#DED6C6]">
-                  Kamu belum memiliki properti. Lempar dadu dan beli petak kampus!
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={()=>setShowAssetsModal(false)}
-              className="w-full min-h-[44px] py-2.5 bg-[#E7DFCE] hover:bg-[#E7DFCE] rounded-xl font-bold text-sm text-stone-900 transition-colors"
-            >
-              Tutup
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: UPGRADE */}
-      {showUpgradeModal && activeTile && activeProp && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/60 backdrop-blur-[2px] p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="upgrade-modal-title"
-          onClick={() => setShowUpgradeModal(false)}
-        >
-          <div
-            className="bg-white p-6 md:p-8 rounded-2xl w-full max-w-sm text-center border border-[#DED6C6] shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 id="upgrade-modal-title" className="text-xl font-bold mb-2 text-stone-900">
-              {activeProp.upgrade_level>=5?'Status: Apartemen Maksimal':`Tingkatkan ke ${activeProp.upgrade_level>=4?'Apartemen':'Rumah Lvl '+((activeProp.upgrade_level||0)+1)}?`}
-            </h2>
-            {activeProp.upgrade_level<5 && (
-              <p className="text-amber-700 font-mono font-bold text-lg mb-6">
-                Biaya: Rp {Math.floor(activeTile.price*0.5)}k
-              </p>
-            )}
-            <div className="flex gap-3">
-              {activeProp.upgrade_level<5 && (
-                <button
-                  type="button"
-                  onClick={upgradeProperty}
-                  className="flex-1 min-h-[44px] py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold rounded-xl transition-colors"
-                >
-                  Tingkatkan
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={()=>setShowUpgradeModal(false)}
-                className="flex-1 min-h-[44px] py-3 bg-[#E7DFCE] hover:bg-[#E7DFCE] text-stone-900 font-bold rounded-xl transition-colors"
-              >
-                Tutup
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: BELI */}
-      {showBuyModal && activeTile && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/60 backdrop-blur-[2px] p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="buy-modal-title"
-          onClick={() => setShowBuyModal(false)}
-        >
-          <div
-            className="bg-white p-6 md:p-8 rounded-2xl w-full max-w-sm text-center border border-emerald-500/60 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 id="buy-modal-title" className="text-2xl font-bold mb-2 text-stone-900">Beli {activeTile.name}?</h2>
-            <p className="text-green-800 font-mono font-bold text-xl mb-6">Harga: Rp {activeTile.price}k</p>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={buyProperty}
-                className="flex-1 min-h-[44px] py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold rounded-xl transition-colors"
-              >
-                Beli Properti
-              </button>
-              <button
-                type="button"
-                onClick={()=>setShowBuyModal(false)}
-                className="flex-1 min-h-[44px] py-3 bg-[#E7DFCE] hover:bg-[#E7DFCE] text-stone-900 font-bold rounded-xl transition-colors"
-              >
-                Lewati
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: TOD */}
-      {showToD && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/60 backdrop-blur-[2px] p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="tod-modal-title"
-        >
-          <div className="bg-white p-6 md:p-8 rounded-2xl w-full max-w-sm text-center border border-[#DED6C6] shadow-xl min-h-[340px] flex flex-col justify-between overflow-hidden">
-            {!todType ? (
-              <>
-                <div>
-                  <p className="text-xs font-mono font-bold text-amber-700 uppercase mb-1">Petak Lab Lingkungan</p>
-                  <h2 id="tod-modal-title" className="text-2xl text-stone-900 font-bold mb-6">Pilih Tantanganmu</h2>
-                </div>
-                <div className="flex gap-3">
-                  <button
-                    type="button"
-                    onClick={()=>startSpin('TRUTH')}
-                    className="flex-1 min-h-[52px] py-4 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-xl text-lg transition-colors"
-                  >
-                    Jujur (Truth)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={()=>startSpin('DARE')}
-                    className="flex-1 min-h-[52px] py-4 bg-rose-700 hover:bg-rose-600 text-white font-bold rounded-xl text-lg transition-colors"
-                  >
-                    Berani (Dare)
-                  </button>
-                </div>
-              </>
-            ) : !todQuestion ? (
-              <div className="flex flex-col flex-1">
-                <h2 id="tod-modal-title" className="text-sm font-mono font-bold text-amber-700 uppercase mb-3">
-                  Mengacak Pertanyaan {todType}...
-                </h2>
-                <div className="bg-[#FAF6EE] p-6 rounded-xl mb-6 h-36 flex items-center justify-center border border-[#DED6C6]">
-                  <p className="text-lg font-bold text-stone-900 text-center leading-snug">{spinningText}</p>
-                </div>
-                <div className="mt-auto">
-                  {isSpinning && (
-                    <button
-                      type="button"
-                      onClick={stopSpin}
-                      className="w-full min-h-[48px] bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold rounded-xl transition-colors"
-                    >
-                      Berhenti & Buka Kartu
-                    </button>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-col flex-1 justify-center">
-                <h2 id="tod-modal-title" className="text-xl font-bold mb-4 text-amber-700 uppercase">{todType}</h2>
-                <p className="text-stone-900 mb-8 font-medium text-center flex-1 text-base leading-relaxed">{todQuestion}</p>
-                <button
-                  type="button"
-                  onClick={()=>{setShowToD(false);setTodType('');setTodQuestion('');}}
-                  className="w-full min-h-[48px] py-3 bg-emerald-700 hover:bg-emerald-600 font-bold rounded-xl text-white transition-colors"
-                >
-                  Selesai & Lanjutkan
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: EVENT */}
-      {showEventCard && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/60 backdrop-blur-[2px] p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="event-modal-title"
-          onClick={() => setShowEventCard(false)}
-        >
-          <div
-            className="bg-white p-6 md:p-8 rounded-2xl w-full max-w-sm text-center border border-amber-400/60 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 id="event-modal-title" className="text-xl font-bold mb-3 text-amber-700">{activeCard.title}</h2>
-            <p className="mb-6 text-stone-900 text-sm leading-relaxed">{activeCard.text}</p>
-            <button
-              type="button"
-              onClick={()=>setShowEventCard(false)}
-              className="w-full min-h-[48px] py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold rounded-xl transition-colors"
-            >
-              Mengerti
-            </button>
-          </div>
-        </div>
-      )}
+        <MonopoliActionModals
+          boardData={BOARD_DATA}
+          players={players}
+          properties={properties}
+          currentUser={currentUser}
+          myState={myState}
+          playerColorOptions={PLAYER_COLOR_OPTIONS}
+          showColorModal={showColorModal}
+          onSelectColor={selectColor}
+          showAssetsModal={showAssetsModal}
+          onCloseAssets={() => setShowAssetsModal(false)}
+          onSellProperty={sellProperty}
+          showUpgradeModal={showUpgradeModal}
+          onCloseUpgrade={() => setShowUpgradeModal(false)}
+          onUpgradeProperty={upgradeProperty}
+          showBuyModal={showBuyModal}
+          onCloseBuy={() => setShowBuyModal(false)}
+          onBuyProperty={buyProperty}
+          activeTile={activeTile}
+          activeProp={activeProp}
+          showToD={showToD}
+          todType={todType}
+          todQuestion={todQuestion}
+          isSpinning={isSpinning}
+          spinningText={spinningText}
+          onStartSpin={startSpin}
+          onStopSpin={stopSpin}
+          onCloseToD={() => {
+            setShowToD(false);
+            setTodType('');
+            setTodQuestion('');
+          }}
+          showEventCard={showEventCard}
+          activeCard={activeCard}
+          onCloseEventCard={() => setShowEventCard(false)}
+        />
+      </MonopoliIsoScene>
     </div>
   );
 }
