@@ -403,25 +403,27 @@ export default function MonopoliActionModals({
                 </>
               ) : !todQuestion ? (
                 <>
-                  <div className="rounded-2xl bg-[#0B2318] border-2 border-[#F59E0B] p-4 min-h-[144px] max-h-[42dvh] overflow-y-auto flex flex-col items-center justify-center gap-2.5 text-center shadow-inner">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full font-mono text-[10px] font-extrabold uppercase ${
-                        todType === 'TRUTH'
-                          ? 'bg-[#14532D] text-[#A7F3D0] border border-[#34D399]/50'
-                          : 'bg-[#9F1239] text-[#FFE4E6] border border-[#FDA4AF]/50'
-                      }`}
-                    >
-                      Mengacak {todType}...
-                    </span>
-                    <p className="font-display text-base font-bold text-[#FFFDF8] leading-snug">
-                      {spinningText}
-                    </p>
+                  <div className="tod-slot-box rounded-2xl bg-[#0B2318] border-2 border-[#F59E0B] p-4 min-h-[144px] max-h-[42dvh] overflow-y-auto flex flex-col items-center text-center shadow-inner">
+                    <div className="my-auto flex flex-col items-center gap-2.5 w-full">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full font-mono text-[10px] font-extrabold uppercase shrink-0 ${
+                          todType === 'TRUTH'
+                            ? 'bg-[#14532D] text-[#A7F3D0] border border-[#34D399]/50'
+                            : 'bg-[#9F1239] text-[#FFE4E6] border border-[#FDA4AF]/50'
+                        }`}
+                      >
+                        Mengacak {todType}...
+                      </span>
+                      <p className="font-display text-base font-bold text-[#FFFDF8] leading-snug">
+                        {spinningText}
+                      </p>
+                    </div>
                   </div>
                   {isSpinning && (
                     <button
                       type="button"
                       onClick={onStopSpin}
-                      className="w-full min-h-[48px] py-3 rounded-xl bg-[#FBBF24] hover:bg-[#F59E0B] text-[#171513] font-display font-extrabold text-sm shadow-[0_4px_0_#92400E] transition-colors"
+                      className="w-full min-h-[48px] py-3 rounded-xl bg-[#FBBF24] hover:bg-[#F59E0B] text-[#171513] font-display font-extrabold text-sm shadow-[0_4px_0_#92400E] transition-colors shrink-0"
                     >
                       Berhenti &amp; Buka Kartu
                     </button>
@@ -429,24 +431,26 @@ export default function MonopoliActionModals({
                 </>
               ) : (
                 <>
-                  <div className="rounded-2xl bg-[#0B2318] border-2 border-[#34D399]/60 p-4 min-h-[144px] max-h-[42dvh] overflow-y-auto flex flex-col items-center justify-center gap-3 text-center shadow-inner">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full font-mono text-[10px] font-extrabold uppercase ${
-                        todType === 'TRUTH'
-                          ? 'bg-[#14532D] text-[#A7F3D0] border border-[#34D399]/50'
-                          : 'bg-[#9F1239] text-[#FFE4E6] border border-[#FDA4AF]/50'
-                      }`}
-                    >
-                      {todType === 'TRUTH' ? 'Jujur (Truth)' : 'Berani (Dare)'}
-                    </span>
-                    <p className="text-[15px] font-semibold text-[#FFFDF8] leading-relaxed">
-                      {todQuestion}
-                    </p>
+                  <div className="tod-slot-box rounded-2xl bg-[#0B2318] border-2 border-[#34D399]/60 p-4 min-h-[144px] max-h-[42dvh] overflow-y-auto flex flex-col items-center text-center shadow-inner">
+                    <div className="my-auto flex flex-col items-center gap-3 w-full">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full font-mono text-[10px] font-extrabold uppercase shrink-0 ${
+                          todType === 'TRUTH'
+                            ? 'bg-[#14532D] text-[#A7F3D0] border border-[#34D399]/50'
+                            : 'bg-[#9F1239] text-[#FFE4E6] border border-[#FDA4AF]/50'
+                        }`}
+                      >
+                        {todType === 'TRUTH' ? 'Jujur (Truth)' : 'Berani (Dare)'}
+                      </span>
+                      <p className="text-[15px] font-semibold text-[#FFFDF8] leading-relaxed">
+                        {todQuestion}
+                      </p>
+                    </div>
                   </div>
                   <button
                     type="button"
                     onClick={onCloseToD}
-                    className="w-full min-h-[48px] py-3 rounded-xl bg-[#14532D] hover:bg-[#166534] text-[#FFFDF8] font-display font-extrabold text-sm shadow-[0_4px_0_#092B16] transition-colors"
+                    className="w-full min-h-[48px] py-3 rounded-xl bg-[#14532D] hover:bg-[#166534] text-[#FFFDF8] font-display font-extrabold text-sm shadow-[0_4px_0_#092B16] transition-colors shrink-0"
                   >
                     Selesai &amp; Lanjutkan
                   </button>

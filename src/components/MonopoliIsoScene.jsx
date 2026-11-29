@@ -15,10 +15,15 @@ const TILE_SHADOW_PATH = 'M 92 22 L 178 65 L 92 114 L 6 65 Z';
 
 const TRACK_ARROW_SPECS = [
   { from: 11, to: 14, dx: -76, dy: -40 },
-  { from: 13, to: 16, dx: 78, dy: 42 },
+  { from: 33, to: 36, dx: 74, dy: 42 },
   { from: 1, to: 4, dx: -70, dy: 44 },
   { from: 22, to: 25, dx: 70, dy: -44 }
 ];
+
+const clampCameraCoords = (x, y) => ({
+  x: Math.max(-1100, Math.min(1100, x)),
+  y: Math.max(-160, Math.min(1120, y))
+});
 
 const getDefaultFollowZoom = (width) => {
   if (width <= 500) return 0.78;
@@ -470,6 +475,11 @@ export default function MonopoliIsoScene({
     zoomAtStart: 1
   });
   const suppressTileClickRef = useRef(false);
+  const lastHandledFocusStampRef = useRef(0);
+  const cameraModeRef = useRef(cameraMode);
+  cameraModeRef.current = cameraMode;
+  const onCameraModeChangeRef = useRef(onCameraModeChange);
+  onCameraModeChangeRef.current = onCameraModeChange;
 
   useEffect(() => {
     const el = stageRef.current;
@@ -488,6 +498,23 @@ export default function MonopoliIsoScene({
     }
     window.addEventListener('resize', syncSize);
     return () => window.removeEventListener('resize', syncSize);
+  }, []);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onWheel = (e) => {
+      if (e.target && e.target.closest && e.target.closest('[data-hud-interactive="true"]')) return;
+      e.preventDefault();
+      if (cameraModeRef.current !== 'free') onCameraModeChangeRef.current?.('free');
+      const factor = e.deltaY > 0 ? 0.92 : 1.08;
+      setCamera((prev) => ({
+        ...prev,
+        zoom: Math.max(0.24, Math.min(1.55, Number((prev.zoom * factor).toFixed(3))))
+      }));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
   useEffect(() => {
@@ -511,7 +538,9 @@ export default function MonopoliIsoScene({
   }, [cameraMode, focusTileId, stageSize.width, stageSize.height]);
 
   useEffect(() => {
-    if (cameraMode !== 'free' || !focusStamp) return;
+    if (!focusStamp || focusStamp === lastHandledFocusStampRef.current) return;
+    lastHandledFocusStampRef.current = focusStamp;
+    if (cameraMode !== 'free') return;
     const pos = getTileIsoPos(focusTileId);
     setCamera({
       x: pos.x,
@@ -592,6 +621,7 @@ export default function MonopoliIsoScene({
 
   const handlePointerDown = (e) => {
     if (e.target.closest('[data-hud-interactive="true"]')) return;
+    if (dragRef.current.active) return;
     dragRef.current = {
       active: true,
       moved: false,
@@ -606,26 +636,40 @@ export default function MonopoliIsoScene({
 
   const handlePointerMove = (e) => {
     const d = dragRef.current;
-    if (!d.active) return;
+    if (!d.active || e.pointerId !== d.pointerId) return;
     const dx = e.clientX - d.startX;
     const dy = e.clientY - d.startY;
     if (!d.moved && Math.hypot(dx, dy) > 6) {
       d.moved = true;
       setIsDragging(true);
+      try {
+        stageRef.current?.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore if capture is unsupported
+      }
       if (cameraMode !== 'free') onCameraModeChange?.('free');
     }
     if (!d.moved) return;
+    const nextPos = clampCameraCoords(d.origCamX - dx / d.zoomAtStart, d.origCamY - dy / d.zoomAtStart);
     setCamera((prev) => ({
       ...prev,
-      x: d.origCamX - dx / d.zoomAtStart,
-      y: d.origCamY - dy / d.zoomAtStart
+      x: nextPos.x,
+      y: nextPos.y
     }));
   };
 
-  const endDrag = () => {
+  const endDrag = (e) => {
     const d = dragRef.current;
     if (!d.active) return;
+    if (e && e.pointerId !== undefined && e.pointerId !== d.pointerId) return;
     if (d.moved) {
+      try {
+        if (stageRef.current?.hasPointerCapture?.(d.pointerId)) {
+          stageRef.current.releasePointerCapture(d.pointerId);
+        }
+      } catch {
+        // Ignore release errors
+      }
       suppressTileClickRef.current = true;
       setTimeout(() => {
         suppressTileClickRef.current = false;
@@ -633,17 +677,8 @@ export default function MonopoliIsoScene({
     }
     d.active = false;
     d.moved = false;
+    d.pointerId = null;
     setIsDragging(false);
-  };
-
-  const handleWheel = (e) => {
-    if (e.target.closest('[data-hud-interactive="true"]')) return;
-    if (cameraMode !== 'free') onCameraModeChange?.('free');
-    const factor = e.deltaY > 0 ? 0.92 : 1.08;
-    setCamera((prev) => ({
-      ...prev,
-      zoom: Math.max(0.24, Math.min(1.55, Number((prev.zoom * factor).toFixed(3))))
-    }));
   };
 
   const handleStageKeyDown = (e) => {
@@ -652,19 +687,19 @@ export default function MonopoliIsoScene({
     if (e.key === 'ArrowLeft') {
       e.preventDefault();
       if (cameraMode !== 'free') onCameraModeChange?.('free');
-      setCamera((prev) => ({ ...prev, x: prev.x - panStep }));
+      setCamera((prev) => ({ ...prev, ...clampCameraCoords(prev.x - panStep, prev.y) }));
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
       if (cameraMode !== 'free') onCameraModeChange?.('free');
-      setCamera((prev) => ({ ...prev, x: prev.x + panStep }));
+      setCamera((prev) => ({ ...prev, ...clampCameraCoords(prev.x + panStep, prev.y) }));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (cameraMode !== 'free') onCameraModeChange?.('free');
-      setCamera((prev) => ({ ...prev, y: prev.y - panStep }));
+      setCamera((prev) => ({ ...prev, ...clampCameraCoords(prev.x, prev.y - panStep) }));
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (cameraMode !== 'free') onCameraModeChange?.('free');
-      setCamera((prev) => ({ ...prev, y: prev.y + panStep }));
+      setCamera((prev) => ({ ...prev, ...clampCameraCoords(prev.x, prev.y + panStep) }));
     } else if (e.key === '+' || e.key === '=') {
       e.preventDefault();
       if (cameraMode !== 'free') onCameraModeChange?.('free');
@@ -696,7 +731,7 @@ export default function MonopoliIsoScene({
       onPointerMove={handlePointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
-      onWheel={handleWheel}
+      onLostPointerCapture={endDrag}
       onKeyDown={handleStageKeyDown}
       className={`relative w-full h-[calc(100dvh-96px)] sm:h-[calc(100dvh-116px)] min-h-[520px] sm:min-h-[540px] max-h-[880px] rounded-2xl overflow-hidden touch-none select-none border border-emerald-900/80 shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
         isDragging ? 'cursor-grabbing' : 'cursor-grab'

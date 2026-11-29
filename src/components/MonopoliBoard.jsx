@@ -149,7 +149,7 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
   const emoteTimersRef = useRef({});
   const prevCashRef = useRef(null);
   const cashFloatTimerRef = useRef(null);
-  const prevLastMsgRef = useRef('');
+  const prevLastMsgRef = useRef(undefined);
   const eventToastTimerRef = useRef(null);
   const opponentActivityTimerRef = useRef(null);
   const popBuildTimerRef = useRef(null);
@@ -201,9 +201,14 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
         ts: now
       };
       if (emoteChannelRef.current) {
-        emoteChannelRef.current.send({ type: 'broadcast', event: 'emote', payload }).catch(() => {
-          applyIncomingEmote(payload);
-        });
+        emoteChannelRef.current
+          .send({ type: 'broadcast', event: 'emote', payload })
+          .then((res) => {
+            if (res !== 'ok') applyIncomingEmote(payload);
+          })
+          .catch(() => {
+            applyIncomingEmote(payload);
+          });
       } else {
         applyIncomingEmote(payload);
       }
@@ -232,7 +237,10 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
   }, [appState, currentRoom?.id, applyIncomingEmote]);
 
   useEffect(() => {
-    if (appState !== 'game') return;
+    if (appState !== 'game') {
+      prevCashRef.current = null;
+      return;
+    }
     const curCash = myState?.cash;
     if (typeof curCash !== 'number') return;
     if (prevCashRef.current === null) {
@@ -257,12 +265,18 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
   }, [appState, myState?.cash]);
 
   useEffect(() => {
-    if (appState !== 'game') return;
-    const msg = myState?.last_message || '';
+    if (appState !== 'game') {
+      prevLastMsgRef.current = undefined;
+      return;
+    }
+    if (!myState) return;
+    const msg = myState.last_message || '';
+    if (prevLastMsgRef.current === undefined) {
+      prevLastMsgRef.current = msg;
+      return;
+    }
     if (!msg || msg === prevLastMsgRef.current) return;
-    const isInitial = prevLastMsgRef.current === '';
     prevLastMsgRef.current = msg;
-    if (isInitial) return;
 
     const lower = msg.toLowerCase();
     const kind = lower.includes('interogasi') || lower.includes('hukuman')
@@ -273,7 +287,7 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
       ? 'loss'
       : 'info';
     triggerEventToast(msg, kind);
-  }, [appState, myState?.last_message, triggerEventToast]);
+  }, [appState, myState, triggerEventToast]);
 
   useEffect(() => {
     if (rollCooldownSec <= 0) return;
@@ -639,10 +653,11 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
   const exitGame = async () => {
     hasSelectedColor.current = false;
     setSelectedInfo(null);
+    clearInterval(intervalRef.current);
     clearAllMotionTimers();
     prevRemotePosRef.current = {};
     prevCashRef.current = null;
-    prevLastMsgRef.current = '';
+    prevLastMsgRef.current = undefined;
     setCashFloat(null);
     setEventToast(null);
     setOpponentActivity(null);
@@ -784,6 +799,7 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
   useEffect(
     () => () => {
       clearInterval(journeyTimer.current);
+      clearInterval(intervalRef.current);
       clearAllMotionTimers();
       if (eventToastTimerRef.current) clearTimeout(eventToastTimerRef.current);
       if (cashFloatTimerRef.current) clearTimeout(cashFloatTimerRef.current);
@@ -1020,6 +1036,7 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
   };
 
   const startSpin = (type) => {
+    clearInterval(intervalRef.current);
     setTodType(type); setIsSpinning(true);
     const bank = type === 'TRUTH' ? todBank.truth : todBank.dare;
     intervalRef.current = setInterval(() => {
@@ -1677,7 +1694,6 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
     setFocusPlayerNim(currentUser.nim);
     setFocusTileOverride(null);
     setCameraMode('follow');
-    setFocusStamp((s) => s + 1);
   };
 
   const handleToggleOverview = () => {
@@ -1750,6 +1766,7 @@ export default function MonopoliBoard({ myAvatarConfig = null, initialRoomCode =
           onSelectTile={handleSelectTileFromDrawer}
           onCloseSelectedTile={() => setSelectedInfo(null)}
           onBuySelectedTile={(tile) => {
+            setSelectedInfo(null);
             setActiveTile(tile);
             setShowBuyModal(true);
           }}

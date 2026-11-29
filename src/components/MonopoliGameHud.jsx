@@ -182,6 +182,8 @@ export default function MonopoliGameHud({
 
   const myCashText = `Rp ${Number(myState?.cash ?? 0).toLocaleString('id-ID')}k`;
   const myColorId = myState?.color || 'bg-green-500';
+  const liveSelectedProp = selectedInfo ? propByTileId.get(selectedInfo.id) || null : null;
+  const liveSelectedOwner = liveSelectedProp ? playerByNim.get(liveSelectedProp.owner_nim) || null : null;
 
   return (
     <>
@@ -256,7 +258,7 @@ export default function MonopoliGameHud({
             <button
               type="button"
               onClick={() => onPeekOpponent?.(opponentActivity)}
-              className="self-start inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1 rounded-full bg-[#091D14]/90 hover:bg-[#123726] border border-[#F59E0B]/50 text-[#FEF3C7] text-[11px] font-semibold shadow-md transition-colors"
+              className="self-start inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-full bg-[#091D14]/90 hover:bg-[#123726] border border-[#F59E0B]/50 text-[#FEF3C7] text-[11px] font-semibold shadow-md transition-colors"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-[#FBBF24]" aria-hidden="true" />
               <span className="truncate max-w-[200px] sm:max-w-[260px]">
@@ -300,7 +302,7 @@ export default function MonopoliGameHud({
       </header>
 
       {/* CENTER-TOP: 3s Event Toast + Refocus Button */}
-      <div className="absolute top-[74px] sm:top-[82px] inset-x-0 flex flex-col items-center gap-1.5 px-4 pointer-events-none z-20">
+      <div className="absolute top-[96px] sm:top-[92px] inset-x-0 flex flex-col items-center gap-1.5 px-4 pointer-events-none z-20">
         {eventToast && (
           <div
             key={eventToast.ts}
@@ -447,7 +449,7 @@ export default function MonopoliGameHud({
           data-hud-interactive="true"
           role="region"
           aria-label={`Detail petak ${selectedInfo.name}`}
-          className="pointer-events-auto absolute bottom-[94px] sm:bottom-[104px] left-3 right-16 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[340px] bg-[#FFFDF8] text-[#171513] rounded-2xl border-2 border-[#14532D] shadow-2xl p-3.5 z-25"
+          className="pointer-events-auto absolute bottom-[154px] sm:bottom-[104px] left-3 right-16 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[340px] bg-[#FFFDF8] text-[#171513] rounded-2xl border-2 border-[#14532D] shadow-2xl p-3.5 z-25"
         >
           <div className="flex items-start justify-between gap-2 mb-2">
             <div className="min-w-0">
@@ -479,22 +481,22 @@ export default function MonopoliGameHud({
               <div>
                 <span className="block text-[10px] text-[#57534E]">Sewa Aktif</span>
                 <span className="font-mono font-extrabold text-[#14532D]">
-                  Rp {computePropertyRent(selectedInfo.rent, selectedInfo.prop?.upgrade_level || 0)}k
+                  Rp {computePropertyRent(selectedInfo.rent, liveSelectedProp?.upgrade_level || 0)}k
                 </span>
               </div>
             )}
-            {selectedInfo.prop ? (
+            {liveSelectedProp ? (
               <>
                 <div>
                   <span className="block text-[10px] text-[#57534E]">Pemilik</span>
                   <span className="font-bold text-[#171513] truncate block">
-                    {selectedInfo.owner?.nama || '...'}
+                    {liveSelectedOwner?.nama || '...'}
                   </span>
                 </div>
                 <div>
                   <span className="block text-[10px] text-[#57534E]">Bangunan</span>
                   <span className="font-bold text-[#14532D]">
-                    {getBuildingLabel(selectedInfo.prop.upgrade_level)}
+                    {getBuildingLabel(liveSelectedProp.upgrade_level)}
                   </span>
                 </div>
               </>
@@ -521,7 +523,7 @@ export default function MonopoliGameHud({
             )}
           </div>
 
-          {!selectedInfo.prop &&
+          {!liveSelectedProp &&
             selectedInfo.type === 'property' &&
             myState?.pos === selectedInfo.id &&
             !myState?.is_bankrupt && (
@@ -536,15 +538,15 @@ export default function MonopoliGameHud({
         </div>
       )}
 
-      {/* BOTTOM DOCK: Propertiku (left) + 2 Dice & 3D Gold GO Button (center/right) */}
-      <footer className="absolute bottom-0 inset-x-0 p-2.5 sm:p-3.5 flex items-end justify-between gap-2 pointer-events-none z-20">
+      {/* BOTTOM DOCK: Stacked cleanly on mobile (< 640px), side-by-side on sm+ */}
+      <footer className="absolute bottom-0 inset-x-0 p-2.5 sm:p-3.5 flex flex-col items-stretch sm:flex-row sm:items-end sm:justify-between gap-2 pointer-events-none z-20">
         {/* BOTTOM-LEFT: Propertiku Summary */}
         <button
           type="button"
           data-hud-interactive="true"
           onClick={onOpenAssets}
           aria-label={`Buka aset propertiku: ${myTiers.house} rumah, ${myTiers.land} tanah, ${myTiers.apartment} apartemen`}
-          className="pointer-events-auto min-h-[54px] px-2.5 sm:px-3.5 py-2 rounded-2xl bg-[#0A2217]/95 hover:bg-[#123726] border-2 border-[#34D399]/45 text-[#ECFDF5] shadow-xl flex flex-col gap-1 text-left transition-colors"
+          className="pointer-events-auto self-start min-h-[48px] sm:min-h-[54px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-2xl bg-[#0A2217]/95 hover:bg-[#123726] border-2 border-[#34D399]/45 text-[#ECFDF5] shadow-xl flex flex-col gap-0.5 sm:gap-1 text-left transition-colors"
         >
           <span className="font-mono text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-[#A7F3D0]">
             Propertiku
@@ -568,7 +570,7 @@ export default function MonopoliGameHud({
         {/* BOTTOM-RIGHT: Clean 2-Dice Strip + Chunky 3D Gold GO Button (no '= N' badge) */}
         <div
           data-hud-interactive="true"
-          className="pointer-events-auto flex items-center gap-2 sm:gap-3"
+          className="pointer-events-auto self-end flex items-center gap-2 sm:gap-3"
         >
           <div
             aria-label={`Hasil dadu ${dice[0]} dan ${dice[1]}`}

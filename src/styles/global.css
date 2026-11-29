@@ -938,9 +938,11 @@
   animation: monoIsoBuildPop 420ms cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 .mono-iso-cash-float {
+  transform: translateX(-50%);
   animation: monoIsoCashFloat 1900ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 .mono-iso-emote-float {
+  transform: translateX(-50%);
   animation: monoIsoEmoteFloat 2400ms ease-out forwards;
 }
 .mono-iso-toast-in {
@@ -950,6 +952,7 @@
   animation: monoIsoDieRoll 110ms linear infinite;
 }
 .mono-iso-pointer {
+  transform: translateX(-50%);
   animation: monoIsoPointer 1.6s ease-in-out infinite;
 }
 
