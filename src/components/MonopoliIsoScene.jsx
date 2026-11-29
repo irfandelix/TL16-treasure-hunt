@@ -563,7 +563,7 @@ export default function MonopoliIsoScene({
     let myTilePos = -1;
 
     for (const p of players) {
-      const pos = typeof getDisplayPos === 'function' ? getDisplayPos(p) : Number(p.position) || 0;
+      const pos = typeof getDisplayPos === 'function' ? getDisplayPos(p) : Number(p.pos ?? p.position) || 0;
       occupiedTiles.add(pos);
       if (p.nim === currentNim) myTilePos = pos;
       const list = buckets.get(pos) || [];
@@ -845,14 +845,14 @@ export default function MonopoliIsoScene({
           const isMe = player.nim === currentNim;
           const pal = getPlayerIsoPalette(player.color);
           const motion = pawnMotion[player.nim];
-          const isSwoop = motion?.kind === 'swoop';
+          const isSwoop = motion?.mode === 'swoop';
           const hopClass =
-            motion?.kind === 'swoop'
+            motion?.mode === 'swoop'
               ? 'mono-iso-swoop'
-              : motion?.kind === 'hop'
-              ? motion.flip
-                ? 'mono-iso-hop-b'
-                : 'mono-iso-hop-a'
+              : motion?.mode === 'step'
+              ? (motion.tick || 0) % 2 === 0
+                ? 'mono-iso-hop-a'
+                : 'mono-iso-hop-b'
               : '';
           const activeEmote = activeEmotes[player.nim];
           const gradId = `mono-pawn-g-${String(player.nim).replace(/[^a-zA-Z0-9_-]/g, '')}`;
