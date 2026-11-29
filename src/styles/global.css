@@ -834,6 +834,125 @@
   animation: monoDiceSettle 240ms cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 
+/* ============================================================
+   MONOPOLI TL 2016: 2.5D Isometric Camera, Buildings, Emotes & HUD
+   ============================================================ */
+@keyframes monoIsoBuildPop {
+  0% { transform: translate(-50%, -50%) scale(0.35, 1.35) translateY(-20px); opacity: 0; }
+  55% { transform: translate(-50%, -50%) scale(1.12, 0.88) translateY(3px); opacity: 1; }
+  80% { transform: translate(-50%, -50%) scale(0.96, 1.04) translateY(-2px); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1, 1) translateY(0); opacity: 1; }
+}
+@keyframes monoIsoCashFloat {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.84); }
+  16% { opacity: 1; transform: translate(-50%, -8px) scale(1.06); }
+  75% { opacity: 1; transform: translate(-50%, -34px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -50px) scale(0.94); }
+}
+@keyframes monoIsoEmoteFloat {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.76); }
+  14% { opacity: 1; transform: translate(-50%, -4px) scale(1.06); }
+  84% { opacity: 1; transform: translate(-50%, -10px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -18px) scale(0.92); }
+}
+@keyframes monoIsoToastIn {
+  0% { opacity: 0; transform: translateY(-8px) scale(0.96); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes monoIsoDieRoll {
+  0%, 100% { transform: rotate(-7deg) scale(1.04); }
+  50% { transform: rotate(8deg) scale(0.96); }
+}
+@keyframes monoIsoPointer {
+  0%, 100% { transform: translate(-50%, 0); }
+  50% { transform: translate(-50%, -4px); }
+}
+
+.mono-iso-camera {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  z-index: 2;
+  will-change: transform;
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.mono-iso-camera-dragging {
+  transition: none !important;
+}
+.mono-iso-tile {
+  position: absolute;
+  width: 184px;
+  height: 120px;
+  transform: translate(-50%, -50%);
+  background: transparent;
+  border: none;
+  padding: 0;
+  pointer-events: none;
+  border-radius: 14px;
+}
+.mono-iso-tile:focus-visible {
+  outline: none;
+}
+.mono-iso-tile:focus-visible .mono-iso-tile-hit {
+  filter: brightness(1.12) drop-shadow(0 0 8px rgba(252, 211, 77, 0.95));
+}
+.mono-iso-tile-hit {
+  pointer-events: auto;
+  cursor: pointer;
+  transition: filter 140ms ease;
+}
+.mono-iso-tile:hover .mono-iso-tile-hit {
+  filter: brightness(1.06);
+}
+.mono-iso-tile-selected .mono-iso-tile-hit {
+  filter: brightness(1.08) drop-shadow(0 0 8px rgba(251, 191, 36, 0.85));
+}
+.mono-iso-tile-step .mono-iso-tile-hit {
+  filter: brightness(1.16) drop-shadow(0 0 12px rgba(251, 191, 36, 0.92));
+}
+.mono-iso-tile-land .mono-iso-tile-hit {
+  filter: brightness(1.18) drop-shadow(0 0 16px rgba(52, 211, 153, 0.95));
+}
+.mono-iso-pawn {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  transition: left 210ms cubic-bezier(0.22, 1, 0.36, 1), top 210ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: left, top;
+}
+.mono-iso-pawn-swoop {
+  transition: left 520ms cubic-bezier(0.22, 1, 0.36, 1), top 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.mono-iso-hop-a {
+  animation: monoPawnHopA 200ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+.mono-iso-hop-b {
+  animation: monoPawnHopB 200ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+.mono-iso-swoop {
+  animation: monoPawnSwoop 520ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+.mono-iso-build-pop {
+  animation: monoIsoBuildPop 420ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+.mono-iso-cash-float {
+  animation: monoIsoCashFloat 1900ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.mono-iso-emote-float {
+  animation: monoIsoEmoteFloat 2400ms ease-out forwards;
+}
+.mono-iso-toast-in {
+  animation: monoIsoToastIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.mono-iso-die-roll {
+  animation: monoIsoDieRoll 110ms linear infinite;
+}
+.mono-iso-pointer {
+  animation: monoIsoPointer 1.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -909,11 +1028,23 @@
   .mono-shadow-swoop,
   .mono-tile-step,
   .mono-tile-land,
-  .mono-dice-settle {
+  .mono-dice-settle,
+  .mono-iso-hop-a,
+  .mono-iso-hop-b,
+  .mono-iso-swoop,
+  .mono-iso-build-pop,
+  .mono-iso-cash-float,
+  .mono-iso-emote-float,
+  .mono-iso-toast-in,
+  .mono-iso-die-roll,
+  .mono-iso-pointer {
     animation: none !important;
   }
   .mono-pawn-wrap,
   .mono-pawn-wrap-swoop,
+  .mono-iso-camera,
+  .mono-iso-pawn,
+  .mono-iso-pawn-swoop,
   .ath-runner-wrap {
     transition-duration: 0ms !important;
   }
