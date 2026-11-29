@@ -11,7 +11,7 @@ const SECRET_MODE_RULES = [
     key: 'monopoli',
     widthClass: 'w-20',
     pattern:
-      'public/games/monopoli\\.webp|monopoliMotion\\.js|bidak Monopoli(?: TL16)?|bidak[^,.]*|papan Monopoli(?: TL16)?|Monopoli TL 2016|Monopoli TL16|MonopoliBoard(?:\\.jsx)?|MonopoliDice|monopoli_room_\\{nim\\}|monopoli_rooms|monopoli_players|monopoli_properties|monopoli_users|skor_monopoli|\\bMonopoli\\b|Daftar Petak(?: Papan)?|Detail Petak|kotak angka dadu|2 Dadu Bergoyang|kocokan dadu|lemparan dadu|petak tujuan|petak 11x11|papan 11x11|perbesar papan[^,.]*|Ruang Interogasi|TELEPORT/MUNDUR|\\bTELEPORT\\b|bonus START|\\bKE_START\\b|\\bSTART\\b|properti kontrakan|Truth or Dare|uang sewa|kas sewa|IconBoard|\\blobi\\b',
+      'public/games/monopoli\\.webp|monopoliMotion\\.js|monopoliIso\\.js|monopoliSfx\\.js|MonopoliIsoScene(?:\\.jsx)?|MonopoliGameHud(?:\\.jsx)?|MonopoliActionModals(?:\\.jsx)?|tests/monopoliIso\\.test\\.mjs|Sultan Kampus|bidak Monopoli(?: TL16)?|bidak[^,.]*|papan Monopoli(?: TL16)?|Monopoli TL 2016|Monopoli TL16|MonopoliBoard(?:\\.jsx)?|MonopoliDice|monopoli_room_\\{nim\\}|monopoli_rooms|monopoli_players|monopoli_properties|monopoli_users|skor_monopoli|\\bMonopoli\\b|Daftar Petak(?: Papan)?|Detail Petak|kotak angka dadu|2 Dadu Bergoyang|kocokan dadu|lemparan dadu|petak tujuan|petak 11x11|papan 11x11|perbesar papan[^,.]*|Ruang Interogasi|TELEPORT/MUNDUR|\\bTELEPORT\\b|bonus START|\\bKE_START\\b|\\bSTART\\b|properti kontrakan|Truth or Dare|uang sewa|kas sewa|IconBoard|\\blobi\\b',
   },
   {
     key: 'werewolf',
@@ -35,7 +35,7 @@ const SECRET_MODE_RULES = [
     key: 'athlete',
     widthClass: 'w-24',
     pattern:
-      'public/games/athletes[^,]*|public/games/magical-athlete\\.webp|src/pages/lock/magical-athlete\\.astro|/lock/magical-athlete|magical-athlete|Magical Athlete TL 2016|Magical Athlete TL16|Magical Athlete|MagicalAthleteGame(?:\\.jsx)?|athleteTrackMotion\\.js|athlete_rooms|athlete_players|athlete_schema\\.sql|scores_uno_athlete_schema\\.sql|athleteCharacters\\.js|Revisi Bab 5|skor_athlete|Pelari Tercepat|\\b5 Permainan\\b|hak Host [^,.]*',
+      'public/games/athletes[^,]*|public/games/magical-athlete\\.webp|src/pages/lock/magical-athlete\\.astro|/lock/magical-athlete|magical-athlete|Magical Athlete TL 2016|Magical Athlete TL16|Magical Athlete|MagicalAthleteGame(?:\\.jsx)?|athleteTrackMotion\\.js|athleteIso\\.js|athleteSfx\\.js|AthleteSkillVfx(?:\\.jsx)?|AthleteIsoScene(?:\\.jsx)?|AthleteGameHud(?:\\.jsx)?|tests/athleteIso\\.test\\.mjs|athlete_fx:[^,\\s]*|Stadion Eco-Olimpiade|athlete_rooms|athlete_players|athlete_schema\\.sql|scores_uno_athlete_schema\\.sql|athleteCharacters\\.js|Revisi Bab 5|skor_athlete|Pelari Tercepat|\\b5 Permainan\\b|hak Host [^,.]*',
   },
 ];
 

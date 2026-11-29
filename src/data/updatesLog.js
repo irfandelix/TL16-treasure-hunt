@@ -1,5 +1,59 @@
 export const UPDATES_LOG = [
   {
+    id: 'upd-053',
+    date: '29 November 2026',
+    version: 'v2.10.1',
+    category: 'Tampilan',
+    title: 'Stadion 2.5D Isometrik & 16 Animasi Skill Aktif di Magical Athlete TL 2016',
+    commit: 'a451ba4',
+    summary: 'Merombak arena balapan Magical Athlete TL 2016 menjadi Stadion Eco-Olimpiade 2.5D isometrik dengan HUD Warm Paper responsif, petak khusus 3D yang mudah dibedakan, serta mengaktifkan seluruh 16 skill karakter lengkap dengan animasi geometris dan efek suara.',
+    changes: [
+      'Menghadirkan lintasan oval 24 petak dalam proyeksi 2.5D isometrik: petak START/FINISH dengan gapura 3D hijau-emas dan tepi belang putih-hitam keliling, petak maju biru-aqua (MAJU +2), petak Halfway, serta petak jebakan 3D (Lumpur, Gas Racun, Retakan, dan Revisi Bab 5 -4).',
+      'Mengaktifkan 5 skill karakter yang sebelumnya belum berjalan (Waste Compactor: Hydraulic Crush -1, Leachate: Toxic Odor -2, Active Fault: Tectonic Shift balik dadu, Karst Conduit: Subterranean Passage tembus rintangan, dan Mass Wasting: Gravity Slide luncur +1/+2) sehingga seluruh 16/16 atlet punya jurus dan animasi geometris sendiri.',
+      'Menambahkan kontrol kamera bebas (geser layar, zoom, tombol Peta/Fokus, klik kartu pelari), tombol reaksi cepat Emote via Supabase Broadcast, efek suara Web Audio dengan tombol Senyap, laci Info 2 tab (Atlet Ronde Ini & Klasemen Medali), serta kartu ringkasan ronde dan podium akhir yang nyaman di HP maupun desktop.'
+    ],
+    docs: {
+      files: [
+        'src/lib/athleteIso.js',
+        'src/lib/athleteSfx.js',
+        'src/components/AthleteSkillVfx.jsx',
+        'src/components/AthleteIsoScene.jsx',
+        'src/components/AthleteGameHud.jsx',
+        'src/components/MagicalAthleteGame.jsx',
+        'src/styles/global.css',
+        'tests/athleteIso.test.mjs'
+      ],
+      notes: 'Menggunakan kolom skill_used yang sudah ada dan kanal Broadcast athlete_fx:{roomCode} tanpa migrasi skema Supabase, serta tetap menghormati prefers-reduced-motion.'
+    }
+  },
+  {
+    id: 'upd-052',
+    date: '29 November 2026',
+    version: 'v2.10.0',
+    category: 'Tampilan',
+    title: 'Papan 2.5D Isometrik, Kamera Bebas & HUD Modern di Monopoli TL 2016',
+    commit: '3f6bc23',
+    summary: 'Mengubah papan Monopoli TL 2016 menjadi arena 2.5D isometrik dengan rumah dan hotel bertingkat 3D, kamera pan/zoom yang mulus, HUD melayang bergaya Warm Paper, reaksi cepat Emote, dan efek suara Web Audio.',
+    changes: [
+      'Merender seluruh 40 petak Monopoli dalam proyeksi 2.5D isometrik dengan sudut khusus (START, Ruang Interogasi, Parkir Bebas, Masuk Interogasi), bangunan properti bertingkat (1 sampai 4 rumah serta hotel), dan gerak bidak melompat atau melayang halus lintas papan.',
+      'Menambahkan kontrol kamera penuh (mode ikuti bidak aktif, mode Peta penuh, geser/zoom bebas, dan klik kartu pemain untuk fokus) beserta HUD melayang yang ringkas di layar HP maupun desktop.',
+      'Menyatukan modal aksi (beli/upgrade properti, bayar sewa, kartu Dana Umum/Kesempatan, Truth or Dare, dan laci Sultan Kampus) lengkap dengan efek suara Web Audio, reaksi Emote real-time, serta pengujian unit.'
+    ],
+    docs: {
+      files: [
+        'src/lib/monopoliIso.js',
+        'src/lib/monopoliSfx.js',
+        'src/components/MonopoliIsoScene.jsx',
+        'src/components/MonopoliGameHud.jsx',
+        'src/components/MonopoliActionModals.jsx',
+        'src/components/MonopoliBoard.jsx',
+        'src/styles/global.css',
+        'tests/monopoliIso.test.mjs'
+      ],
+      notes: 'Tidak menambah dependensi baru maupun perubahan tabel Supabase; seluruh interaksi pan/zoom, klik petak, dan modal sudah mendukung aksesibilitas keyboard dan prefers-reduced-motion.'
+    }
+  },
+  {
     id: 'upd-051',
     date: '24 November 2026',
     version: 'v2.9.20',
