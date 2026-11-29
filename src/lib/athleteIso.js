@@ -31,12 +31,12 @@ export const ATHLETE_LOOP_COORDS = {
 export const ATHLETE_TILE_SHORT_NAMES = {
   0: 'Start / Finish',
   4: 'Arus Deras',
-  6: 'Lumpur',
+  7: 'Lumpur',
   11: 'Oksigen',
   12: 'Halfway',
   14: 'Gas Racun',
   17: 'Gravitasi',
-  19: 'Retakan',
+  20: 'Retakan',
   23: 'Revisi Bab 5'
 };
 

@@ -8,7 +8,7 @@ export const UPDATES_LOG = [
     commit: 'a451ba4',
     summary: 'Merombak arena balapan Magical Athlete TL 2016 menjadi Stadion Eco-Olimpiade 2.5D isometrik dengan HUD Warm Paper responsif, petak khusus 3D yang mudah dibedakan, serta mengaktifkan seluruh 16 skill karakter lengkap dengan animasi geometris dan efek suara.',
     changes: [
-      'Menghadirkan lintasan oval 24 petak dalam proyeksi 2.5D isometrik: petak START/FINISH dengan gapura 3D hijau-emas dan tepi belang putih-hitam keliling, petak maju biru-aqua (MAJU +2), petak Halfway, serta petak jebakan 3D (Lumpur, Gas Racun, Retakan, dan Revisi Bab 5 -4).',
+      'Menghadirkan lintasan oval 24 petak dalam proyeksi 2.5D isometrik: petak START/FINISH dengan gapura 3D hijau-emas dan tepi belang putih-hitam keliling, petak maju biru-aqua (MAJU +2), petak Halfway, serta petak jebakan 3D (Lumpur #7, Gas Racun #14, Retakan #20, dan Revisi Bab 5 #23) yang posisinya diatur bebas dari loop bolak-balik dengan petak maju.',
       'Mengaktifkan 5 skill karakter yang sebelumnya belum berjalan (Waste Compactor: Hydraulic Crush -1, Leachate: Toxic Odor -2, Active Fault: Tectonic Shift balik dadu, Karst Conduit: Subterranean Passage tembus rintangan, dan Mass Wasting: Gravity Slide luncur +1/+2) sehingga seluruh 16/16 atlet punya jurus dan animasi geometris sendiri.',
       'Menambahkan kontrol kamera bebas (geser layar, zoom, tombol Peta/Fokus, klik kartu pelari), tombol reaksi cepat Emote via Supabase Broadcast, efek suara Web Audio dengan tombol Senyap, laci Info 2 tab (Atlet Ronde Ini & Klasemen Medali), serta kartu ringkasan ronde dan podium akhir yang nyaman di HP maupun desktop.'
     ],

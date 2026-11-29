@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ATHLETE_CHARACTERS } from '../src/data/athleteCharacters.js';
+import { ATHLETE_CHARACTERS, TRACK_TILES } from '../src/data/athleteCharacters.js';
 import {
   ISO_W,
   ISO_H,
@@ -149,6 +149,23 @@ test('getMedalStandings sorts by score desc, then position desc, then slot asc',
     { id: 'd', slot_number: 4, score: 5, position: 12 }
   ]);
   assert.deepEqual(sorted.map((p) => p.id), ['c', 'b', 'd', 'a']);
+});
+
+test('TRACK_TILES boost and trap destinations never ping-pong or chain into another boost/trap', () => {
+  const byIdx = new Map(TRACK_TILES.map((t) => [t.index, t]));
+  for (const tile of TRACK_TILES) {
+    if (tile.type === 'boost') {
+      const dest = byIdx.get(tile.index + 2);
+      assert.ok(dest, `Missing destination for boost tile #${tile.index}`);
+      assert.notEqual(dest.type, 'trap', `Boost #${tile.index} must not land on trap #${dest.index}`);
+      assert.notEqual(dest.type, 'boost', `Boost #${tile.index} must not chain into boost #${dest.index}`);
+    } else if (tile.type === 'trap') {
+      const dest = byIdx.get(Math.max(0, tile.index - (tile.penalty || 2)));
+      assert.ok(dest, `Missing destination for trap tile #${tile.index}`);
+      assert.notEqual(dest.type, 'boost', `Trap #${tile.index} must not land on boost #${dest.index}`);
+      assert.notEqual(dest.type, 'trap', `Trap #${tile.index} must not chain into trap #${dest.index}`);
+    }
+  }
 });
 
 test('athleteSfx functions are SSR-safe in Node', () => {

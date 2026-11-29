@@ -142,7 +142,7 @@ const TrackTileSvg = React.memo(function TrackTileSvg({ tile, dir, selected }) {
     sideL = '#D97706';
     sideR = '#92400E';
     stroke = selected ? '#14532D' : '#FFFDF9';
-  } else if (tile.index === 6) {
+  } else if (tile.index === 7) {
     topFill = '#B45334';
     sideL = '#78350F';
     sideR = '#451A03';
@@ -152,7 +152,7 @@ const TrackTileSvg = React.memo(function TrackTileSvg({ tile, dir, selected }) {
     sideL = '#365314';
     sideR = '#1A2E05';
     stroke = selected ? '#FEF08A' : 'rgba(217, 249, 157, 0.5)';
-  } else if (tile.index === 19) {
+  } else if (tile.index === 20) {
     topFill = '#C85E3D';
     sideL = '#881337';
     sideR = '#4C0519';
@@ -225,7 +225,7 @@ const TrackTileSvg = React.memo(function TrackTileSvg({ tile, dir, selected }) {
           </g>
         )}
 
-        {tile.index === 6 && (
+        {tile.index === 7 && (
           <g>
             <path
               d="M 44 50 C 56 32, 92 22, 126 28 C 154 33, 174 47, 166 61 C 158 76, 118 89, 82 85 C 50 81, 32 66, 44 50 Z"
@@ -258,7 +258,7 @@ const TrackTileSvg = React.memo(function TrackTileSvg({ tile, dir, selected }) {
           </g>
         )}
 
-        {tile.index === 19 && (
+        {tile.index === 20 && (
           <g>
             <polygon
               points="48,38 78,40 72,47 104,47 98,55 154,53 145,59 91,59 96,51 64,51 69,44 42,43"
