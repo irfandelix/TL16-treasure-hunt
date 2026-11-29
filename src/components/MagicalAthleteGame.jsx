@@ -1,25 +1,37 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { isAdminSession, verifyAdminPassword, setAdminSessionVerified } from '../lib/adminAuth';
 import { useRoomConnection, pickActiveCoordinator, shouldBotControlPlayer } from '../lib/useRoomConnection';
 import { ATHLETE_CHARACTERS, TRACK_TILES, PLAYER_COLORS } from '../data/athleteCharacters';
 import {
-  ATHLETE_LOOP_COORDS,
   clampAthletePos,
-  computeAthleteStepPlan,
-  getAthleteSlotOffset,
-  getAthleteTilePercent
+  computeAthleteStepPlan
 } from '../lib/athleteTrackMotion';
+import {
+  ATHLETE_SKILL_VFX,
+  computeTectonicFlip,
+  findGravitySlideTarget,
+  findLeadingOpponent,
+  computeCompactorTargets
+} from '../lib/athleteIso';
+import {
+  isAthleteSfxEnabled,
+  setAthleteSfxEnabled,
+  playDiceTick,
+  playRunnerStep,
+  playBoostSurge,
+  playTrapHit,
+  playSkillTrigger,
+  playFinishFanfare
+} from '../lib/athleteSfx';
 import confetti from 'canvas-confetti';
-import StoryShareButton from './StoryShareButton';
+import AthleteIsoScene from './AthleteIsoScene';
+import AthleteGameHud from './AthleteGameHud';
 import InviteLinkButton from './InviteLinkButton';
 import RoomStatusScreen from './RoomStatusScreen';
 import SoloGamePrepScreen from './SoloGamePrepScreen';
-import { getLocalAvatarConfig } from '../lib/avatarHelper';
 import { cleanupFinishedRooms, isFinishedRoomExpired } from '../lib/roomCleanup';
 import { checkShouldSkipRoomScoring, awardAlumniPoints, extractEarlyAccessConfig, hasActiveEarlyAccess } from '../lib/earlyAccess';
-
-const TRACK_LOOP_COORDS = ATHLETE_LOOP_COORDS;
 
 const ATHLETE_MOTION_CLASS = {
   hop: 'ath-idle-hop',
@@ -67,80 +79,6 @@ function AthleteMascot({ char, className = 'w-12 h-12', fallback = '🏃' }) {
   );
 }
 
-function RunnerSprite({
-  char,
-  colorConfig,
-  slotNumber,
-  playerName,
-  motion = null,
-  facingLeft = false,
-  isCurrentTurn = false,
-  hasFinished = false,
-  compact = false
-}) {
-  const isRunning = Boolean(motion);
-  const isBack = motion?.dir === 'back';
-  const parity = (motion?.tick || 0) % 2 === 0 ? 'a' : 'b';
-  const strideClass = isRunning
-    ? isBack
-      ? `ath-run-back-${parity}`
-      : `ath-run-stride-${parity}`
-    : '';
-
-  return (
-    <div
-      title={`${playerName} (${char?.name || 'Atlet'})${hasFinished ? ' - FINISH!' : ''}`}
-      className="relative flex flex-col items-center select-none"
-    >
-      {/* Facing direction flips cleanly without interfering with stride transform */}
-      <div className={`relative flex flex-col items-center ${facingLeft ? '-scale-x-100' : ''}`}>
-        {/* Dust puffs trailing behind the feet while sprinting */}
-        {isRunning && !isBack && (
-          <div aria-hidden="true" className="pointer-events-none absolute bottom-1 -left-2 flex items-end gap-0.5">
-            <span className={`w-2 h-2 rounded-full bg-amber-200/90 border border-amber-400/50 ath-dust-${parity}`} />
-            <span className={`w-1.5 h-1.5 rounded-full bg-[#FFFDF9]/90 ath-dust-${parity}`} />
-          </div>
-        )}
-
-        {/* Freestanding cutout character sprite + animated sprint legs */}
-        <div className={`relative flex flex-col items-center ${strideClass}`}>
-          <AthleteMascot
-            char={char}
-            className={
-              compact
-                ? 'w-9 h-9 drop-shadow-[0_3px_3px_rgba(24,24,27,0.22)]'
-                : 'w-12 h-12 drop-shadow-[0_5px_5px_rgba(24,24,27,0.24)]'
-            }
-          />
-          {isRunning && (
-            <div aria-hidden="true" className="flex items-start justify-center gap-1.5 -mt-1.5 h-2.5">
-              <span className="w-[3px] h-2.5 rounded-full bg-stone-900 ath-sprint-leg-l" />
-              <span className="w-[3px] h-2.5 rounded-full bg-stone-900 ath-sprint-leg-r" />
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Ground shadow + compact player slot tag (no circle enclosing the character) */}
-      <div
-        aria-hidden="true"
-        className={`rounded-full bg-stone-950/30 transition-transform duration-150 ${
-          compact ? 'w-7 h-1.5 -mt-0.5' : 'w-9 h-2 -mt-0.5'
-        } ${isRunning ? 'scale-x-75 opacity-60' : ''}`}
-      />
-      <span
-        className={`mt-0.5 px-1.5 py-[1px] rounded font-mono font-bold leading-none shadow-sm ${
-          compact ? 'text-[8px]' : 'text-[9px]'
-        } ${colorConfig?.badge || 'bg-stone-900 text-white'} ${
-          isCurrentTurn ? 'ring-2 ring-amber-400' : ''
-        }`}
-      >
-        P{slotNumber}
-      </span>
-    </div>
-  );
-}
-
 export default function MagicalAthleteGame({ onBack, initialRoomCode = '' }) {
   const [hasPassedPrep, setHasPassedPrep] = useState(() => Boolean(initialRoomCode));
   const [selectedRosterChar, setSelectedRosterChar] = useState(null);
@@ -182,16 +120,114 @@ export default function MagicalAthleteGame({ onBack, initialRoomCode = '' }) {
   const [accessCheckState, setAccessCheckState] = useState('checking');
   const [runnerPositions, setRunnerPositions] = useState({});
   const [runnerMotion, setRunnerMotion] = useState({});
+  const [cameraMode, setCameraMode] = useState('follow');
+  const [focusPlayerId, setFocusPlayerId] = useState(null);
+  const [focusStamp, setFocusStamp] = useState(0);
+  const [selectedTileIdx, setSelectedTileIdx] = useState(null);
+  const [sfxEnabled, setSfxEnabled] = useState(() => isAthleteSfxEnabled());
+  const [activeSkillFx, setActiveSkillFx] = useState(null);
+  const [activeEmotes, setActiveEmotes] = useState([]);
 
   const roomDataRef = useRef(null);
   const playersRef = useRef([]);
   const isBotThinkingRef = useRef(false);
+  const botRunningRef = useRef(false);
+  const isProcessingMoveRef = useRef(false);
   const bonusRollsRef = useRef({ slot: null, count: 0 });
   const autoJoinedRef = useRef(false);
   const prevRunnerPosRef = useRef({});
   const localMovingIdsRef = useRef(new Set());
   const remoteStepTimersRef = useRef({});
   const clearRunnerMotionTimerRef = useRef({});
+  const fxChannelRef = useRef(null);
+  const skillFxTimerRef = useRef(null);
+  const toastTimerRef = useRef(null);
+  const emoteTimersRef = useRef([]);
+  const playersFetchSeqRef = useRef(0);
+  const dissolvedFxRoundRef = useRef(0);
+
+  const showArenaToast = useCallback((msg) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    if (msg) {
+      toastTimerRef.current = setTimeout(() => {
+        setToastMessage('');
+      }, 3200);
+    }
+  }, []);
+
+  const triggerRunnerMotionKind = useCallback((playerId, kind, durationMs = 460) => {
+    if (!playerId) return;
+    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
+    setRunnerMotion((prev) => ({
+      ...prev,
+      [playerId]: { dir: kind, tick: (prev[playerId]?.tick || 0) + 1 }
+    }));
+    if (clearRunnerMotionTimerRef.current[playerId]) {
+      clearTimeout(clearRunnerMotionTimerRef.current[playerId]);
+    }
+    clearRunnerMotionTimerRef.current[playerId] = setTimeout(() => {
+      setRunnerMotion((prev) => {
+        if (!prev[playerId]) return prev;
+        const next = { ...prev };
+        delete next[playerId];
+        return next;
+      });
+    }, durationMs);
+  }, []);
+
+  const triggerSkillFx = useCallback(
+    (payload, shouldBroadcast = true) => {
+      if (!payload) return;
+      const meta = ATHLETE_SKILL_VFX[payload.skillId] || ATHLETE_SKILL_VFX.clarifier_unit;
+      const ch = ATHLETE_CHARACTERS.find((c) => c.id === payload.skillId);
+      const effect = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        skillId: payload.skillId,
+        tileIndex: payload.tileIndex ?? 0,
+        tileIndices: payload.tileIndices || null,
+        color: payload.color || meta.color,
+        badge: payload.badge || meta.badge,
+        title: payload.title || meta.title,
+        subtitle: payload.subtitle || ch?.skillDesc || '',
+        image: payload.image || ch?.image || ''
+      };
+      setActiveSkillFx(effect);
+      if (payload.playerId) {
+        triggerRunnerMotionKind(payload.playerId, 'skill', 480);
+      }
+      playSkillTrigger(payload.skillId);
+
+      if (skillFxTimerRef.current) clearTimeout(skillFxTimerRef.current);
+      skillFxTimerRef.current = setTimeout(() => {
+        setActiveSkillFx(null);
+      }, 2150);
+
+      if (shouldBroadcast && fxChannelRef.current) {
+        fxChannelRef.current
+          .send({
+            type: 'broadcast',
+            event: 'skill_fx',
+            payload: { ...payload, senderNim: currentUser.nim }
+          })
+          .catch(() => {});
+      }
+    },
+    [currentUser.nim, triggerRunnerMotionKind]
+  );
+
+  const pushEmote = useCallback((slot, text) => {
+    if (!slot || !text) return;
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setActiveEmotes((prev) => [...prev.filter((e) => e.slot !== slot), { id, slot, text }]);
+    const tId = setTimeout(() => {
+      setActiveEmotes((prev) => prev.filter((e) => e.id !== id));
+      emoteTimersRef.current = emoteTimersRef.current.filter((x) => x !== tId);
+    }, 2400);
+    emoteTimersRef.current.push(tId);
+  }, []);
 
   const triggerRunnerStep = useCallback((playerId, nextPos, dir = 'forward') => {
     if (!playerId) return;
@@ -265,6 +301,10 @@ export default function MagicalAthleteGame({ onBack, initialRoomCode = '' }) {
         if (Array.isArray(list)) list.forEach((id) => clearTimeout(id));
       });
       Object.values(clearRunnerMotionTimerRef.current).forEach((id) => clearTimeout(id));
+      if (skillFxTimerRef.current) clearTimeout(skillFxTimerRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      emoteTimersRef.current.forEach((id) => clearTimeout(id));
+      emoteTimersRef.current = [];
     };
   }, []);
 
@@ -565,6 +605,7 @@ export default function MagicalAthleteGame({ onBack, initialRoomCode = '' }) {
     setInputRoomCode('');
     setRoomData(null);
     setPlayers([]);
+    dissolvedFxRoundRef.current = 0;
   };
 
   useEffect(() => {
@@ -626,7 +667,7 @@ export default function MagicalAthleteGame({ onBack, initialRoomCode = '' }) {
           if (payload.new) {
             setRoomData(payload.new);
             if (payload.new.last_action) {
-              setToastMessage(payload.new.last_action);
+              showArenaToast(payload.new.last_action);
             }
           }
         }
@@ -635,23 +676,83 @@ export default function MagicalAthleteGame({ onBack, initialRoomCode = '' }) {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'athlete_players', filter: `room_code=eq.${roomCode}` },
         async () => {
+          const seq = ++playersFetchSeqRef.current;
           const { data: updatedPlyrs } = await supabase
             .from('athlete_players')
             .select('*')
             .eq('room_code', roomCode)
             .order('slot_number', { ascending: true });
-          if (updatedPlyrs) setPlayers(updatedPlyrs);
+          if (updatedPlyrs && seq === playersFetchSeqRef.current) {
+            setPlayers(updatedPlyrs);
+          }
         }
       )
       .subscribe();
 
+    const fxChannel = supabase
+      .channel(`athlete_fx:${roomCode}`)
+      .on('broadcast', { event: 'skill_fx' }, ({ payload }) => {
+        if (!payload || payload.senderNim === currentUser.nim) return;
+        triggerSkillFx(payload, false);
+      })
+      .on('broadcast', { event: 'emote' }, ({ payload }) => {
+        if (!payload || payload.senderNim === currentUser.nim) return;
+        pushEmote(payload.slot, payload.text);
+      })
+      .subscribe();
+    fxChannelRef.current = fxChannel;
+
     return () => {
       supabase.removeChannel(channel);
+      supabase.removeChannel(fxChannel);
+      fxChannelRef.current = null;
     };
-  }, [isInRoom, roomCode, loadGameData]);
+  }, [isInRoom, roomCode, loadGameData, currentUser.nim, triggerSkillFx, pushEmote, showArenaToast]);
+
+  // Trigger Dissolved Oxygen head-start VFX once when a round enters RACING
+  useEffect(() => {
+    if (roomData?.status !== 'RACING') return;
+    const roundNum = roomData.current_round || 1;
+    if (dissolvedFxRoundRef.current === roundNum) return;
+    const doPlayer = players.find((p) => p.active_character_id === 'dissolved_oxygen' && (p.position || 0) >= 3);
+    if (doPlayer) {
+      dissolvedFxRoundRef.current = roundNum;
+      triggerSkillFx(
+        {
+          skillId: 'dissolved_oxygen',
+          playerId: doPlayer.id,
+          tileIndex: doPlayer.position,
+          badge: '+3 Aerasi',
+          title: `Oxygen Boost · ${doPlayer.nama}`,
+          subtitle: 'Dissolved Oxygen langsung melesat start di petak #3!'
+        },
+        false
+      );
+    }
+  }, [roomData?.status, roomData?.current_round, players, triggerSkillFx]);
 
   const myPlayer = players.find(p => p.nim === currentUser.nim);
   const mySlot = myPlayer?.slot_number;
+
+  const animatedPlayers = useMemo(
+    () =>
+      players.map((p) => ({
+        ...p,
+        position: clampAthletePos(runnerPositions[p.id] ?? p.position)
+      })),
+    [players, runnerPositions]
+  );
+
+  const runnerMotionMap = useMemo(() => {
+    const map = {};
+    Object.entries(runnerMotion).forEach(([pid, m]) => {
+      if (!m) return;
+      if (m.dir === 'skill') map[pid] = 'skill';
+      else if (m.dir === 'back' || m.dir === 'knockback') map[pid] = 'knockback';
+      else map[pid] = 'hop';
+    });
+    return map;
+  }, [runnerMotion]);
 
   const handleAssignPlayer = async (alumnus) => {
     if (!targetSlot) return;
@@ -908,22 +1009,32 @@ export default function MagicalAthleteGame({ onBack, initialRoomCode = '' }) {
       const activeSlot = roomData.current_turn_slot;
       const activePlayer = players.find(p => p.slot_number === activeSlot);
 
-      if (shouldBotControlPlayer(activePlayer, onlineNims) && !isBotThinkingRef.current && !diceRolling) {
+      if (
+        shouldBotControlPlayer(activePlayer, onlineNims) &&
+        !isBotThinkingRef.current &&
+        !botRunningRef.current &&
+        !isProcessingMoveRef.current &&
+        !diceRolling
+      ) {
         isBotThinkingRef.current = true;
         const delayMs = activePlayer.is_bot ? 1200 : 4500;
         const timer = setTimeout(async () => {
+          botRunningRef.current = true;
           try {
-            await executePlayerMove(activePlayer, null);
+            await runBotTurn(activePlayer);
           } catch (err) {
             console.error('Error bot move:', err);
           } finally {
+            botRunningRef.current = false;
             isBotThinkingRef.current = false;
           }
         }, delayMs);
 
         return () => {
           clearTimeout(timer);
-          isBotThinkingRef.current = false;
+          if (!botRunningRef.current) {
+            isBotThinkingRef.current = false;
+          }
         };
       }
     }
@@ -974,212 +1085,577 @@ export default function MagicalAthleteGame({ onBack, initialRoomCode = '' }) {
     }
   }, [players, roomData, isHost]);
 
-  const executePlayerMove = async (playerToMove, overrideSteps = null) => {
-    if (isProcessingMove) return;
-    setIsProcessingMove(true);
-    setDiceRolling(true);
+  const handleSendEmote = useCallback(
+    (text) => {
+      if (!myPlayer || !text) return;
+      pushEmote(myPlayer.slot_number, text);
+      if (fxChannelRef.current) {
+        fxChannelRef.current
+          .send({
+            type: 'broadcast',
+            event: 'emote',
+            payload: { slot: myPlayer.slot_number, text, senderNim: currentUser.nim }
+          })
+          .catch(() => {});
+      }
+    },
+    [myPlayer, pushEmote, currentUser.nim]
+  );
 
-    const shuffleInterval = setInterval(() => {
-      setDisplayDice(Math.floor(1 + Math.random() * 6));
-    }, 60);
+  // Shared smart Bot turn runner (used by both auto-bot timer and manual Jalankan Bot button)
+  const runBotTurn = async (botPlayer) => {
+    if (!botPlayer || isProcessingMoveRef.current) return;
+    const latestPlayers = playersRef.current.length > 0 ? playersRef.current : players;
+    const liveActor = latestPlayers.find((p) => p.id === botPlayer.id) || botPlayer;
 
-    let roll = overrideSteps !== null ? overrideSteps : Math.floor(1 + Math.random() * 6);
-
-    await new Promise(r => setTimeout(r, 850));
-    clearInterval(shuffleInterval);
-
-    setDisplayDice(roll);
-    setLastDice(roll);
-    setDiceRolling(false);
-
-    let charData = ATHLETE_CHARACTERS.find(c => c.id === playerToMove.active_character_id);
-    let steps = roll;
-    let skillNote = '';
-
-    if (charData?.id === 'alum_coagulant' && (roll === 1 || roll === 2) && overrideSteps === null) {
-      const secondRoll = Math.floor(1 + Math.random() * 6);
-      steps = Math.max(roll, secondRoll);
-      skillNote = ` [Flash Flocculation: lempar ulang dari ${roll} jadi ${steps}!]`;
-      setDisplayDice(steps);
-      setLastDice(steps);
-    }
-
-    if (charData?.id === 'activated_sludge' && roll % 2 === 0 && overrideSteps === null) {
-      steps += 1;
-      skillNote = ` [Organic Breakdown: genap +1 langkah!]`;
-    }
-
-    if (charData?.id === 'biogas_methane' && overrideSteps === null) {
-      const minPos = Math.min(...players.map(p => p.position));
-      if (playerToMove.position === minPos) {
-        steps += 3;
-        skillNote = ` [Methane Flare: posisi bontot +3 langkah!]`;
+    if (liveActor.active_character_id === 'waste_compactor' && !liveActor.skill_used) {
+      const hasTargetAt6 = latestPlayers.some(
+        (p) => p.slot_number !== liveActor.slot_number && (p.position || 0) >= 6 && (p.position || 0) < 24
+      );
+      if (hasTargetAt6) {
+        await handleCompactorCrush(liveActor);
+        await new Promise((r) => setTimeout(r, 700));
+      }
+    } else if (liveActor.active_character_id === 'leachate' && !liveActor.skill_used) {
+      const leader = findLeadingOpponent(liveActor.slot_number, latestPlayers);
+      if (leader && leader.position >= (liveActor.position || 0) + 4) {
+        await handleLeachatePull(liveActor);
+        await new Promise((r) => setTimeout(r, 700));
       }
     }
 
-    if (charData?.id === 'magma_pressure' && playerToMove.position >= 12 && overrideSteps === null) {
-      steps += 2;
-      skillNote = ` [Magma Burst: paruh kedua +2 langkah!]`;
+    const refreshedPlayers = playersRef.current.length > 0 ? playersRef.current : players;
+    const refreshedActor = refreshedPlayers.find((p) => p.id === liveActor.id) || liveActor;
+    if (refreshedActor.active_character_id === 'mass_wasting') {
+      const opps = refreshedPlayers.filter((p) => p.slot_number !== refreshedActor.slot_number);
+      const slideTarget = findGravitySlideTarget(refreshedActor.position, opps);
+      if (slideTarget && slideTarget.position - (refreshedActor.position || 0) === 2 && slideTarget.position !== 23) {
+        await handleGravitySlide(refreshedActor, slideTarget);
+        return;
+      }
     }
 
-    setDiceRollDetails({
-      rollerName: playerToMove.nama,
-      charName: charData?.name,
-      roll: roll,
-      bonus: steps - roll,
-      totalSteps: steps,
-      skillNote: skillNote
-    });
+    await executePlayerMove(refreshedActor, null);
+  };
 
-    await supabase.from('athlete_rooms').update({
-      round_winners: {
-        last_dice: roll,
-        total_steps: steps,
-        bonus: steps - roll,
-        roller_slot: playerToMove.slot_number,
-        roller_name: playerToMove.nama,
-        char_name: charData?.name,
-        skill_note: skillNote,
-        rolled_at: Date.now()
-      },
-      last_action: `${playerToMove.nama} melempar dadu: [ ${roll} ] ${steps !== roll ? `(Skill +${steps - roll} = ${steps} Petak)` : ''}`
-    }).eq('room_code', roomCode);
+  // Waste Compactor (once per race): pure clamped -1 decrement for all opponents at 0 < pos < 24
+  const handleCompactorCrush = async (actorPlayer) => {
+    if (!actorPlayer || actorPlayer.skill_used || isProcessingMoveRef.current) return;
+    const livePlayers = playersRef.current.length > 0 ? playersRef.current : players;
+    const targets = computeCompactorTargets(actorPlayer.slot_number, livePlayers);
+    if (targets.length === 0) return;
 
-    await new Promise(r => setTimeout(r, 450));
-
-    let currentPos = playerToMove.position;
-    const tailingPlayer = players.find(p => p.active_character_id === 'slurry_tailing' && p.id !== playerToMove.id);
-    localMovingIdsRef.current.add(playerToMove.id);
-
-    const stepTo = async (newPos, dir = 'forward') => {
-      currentPos = clampAthletePos(newPos);
-      triggerRunnerStep(playerToMove.id, currentPos, dir);
-      setPlayers(prev => prev.map(p => p.id === playerToMove.id ? { ...p, position: currentPos } : p));
-      await new Promise(r => setTimeout(r, 220));
-    };
-
+    isProcessingMoveRef.current = true;
+    setIsProcessingMove(true);
     try {
-      for (let s = 1; s <= steps; s++) {
-        if (currentPos >= 24) break;
-        await stepTo(currentPos + 1, 'forward');
+      triggerSkillFx({
+        skillId: 'waste_compactor',
+        playerId: actorPlayer.id,
+        tileIndex: targets[0].prevPos,
+        tileIndices: targets.map((t) => t.prevPos),
+        badge: 'Semua -1',
+        title: `Hydraulic Crush · ${actorPlayer.nama}`,
+        subtitle: `${targets.length} lawan dipaksa mundur 1 petak!`
+      });
+      playTrapHit();
 
-        if (tailingPlayer && currentPos === tailingPlayer.position) {
-          skillNote += ` [Terjebak Viscous Trap dari ${tailingPlayer.nama}!]`;
-          setToastMessage(`${playerToMove.nama} terhenti di petak Slurry Tailing milik ${tailingPlayer.nama}!`);
-          await new Promise(r => setTimeout(r, 350));
-          break;
+      targets.forEach((t) => {
+        localMovingIdsRef.current.add(t.id);
+        triggerRunnerStep(t.id, t.nextPos, 'back');
+        triggerRunnerMotionKind(t.id, 'knockback', 380);
+      });
+
+      setPlayers((prev) =>
+        prev.map((p) => {
+          if (p.id === actorPlayer.id) return { ...p, skill_used: true };
+          const hit = targets.find((t) => t.id === p.id);
+          return hit ? { ...p, position: hit.nextPos } : p;
+        })
+      );
+
+      await Promise.all([
+        supabase.from('athlete_players').update({ skill_used: true }).eq('id', actorPlayer.id),
+        ...targets.map((t) =>
+          supabase.from('athlete_players').update({ position: t.nextPos }).eq('id', t.id)
+        ),
+        supabase
+          .from('athlete_rooms')
+          .update({
+            last_action: `${actorPlayer.nama} mengaktifkan Hydraulic Crush! Semua lawan mundur 1 petak!`
+          })
+          .eq('room_code', roomCode)
+      ]);
+      showArenaToast(`${actorPlayer.nama} mengaktifkan Hydraulic Crush! Semua lawan mundur 1 petak!`);
+    } finally {
+      targets.forEach((t) => localMovingIdsRef.current.delete(t.id));
+      isProcessingMoveRef.current = false;
+      setIsProcessingMove(false);
+    }
+  };
+
+  // Leachate Concentration (once per race): pure clamped -2 decrement for single leading opponent
+  const handleLeachatePull = async (actorPlayer) => {
+    if (!actorPlayer || actorPlayer.skill_used || isProcessingMoveRef.current) return;
+    const livePlayers = playersRef.current.length > 0 ? playersRef.current : players;
+    const leader = findLeadingOpponent(actorPlayer.slot_number, livePlayers);
+    if (!leader) return;
+
+    const nextPos = Math.max(0, (leader.position || 0) - 2);
+    isProcessingMoveRef.current = true;
+    setIsProcessingMove(true);
+    localMovingIdsRef.current.add(leader.id);
+    try {
+      triggerSkillFx({
+        skillId: 'leachate',
+        playerId: actorPlayer.id,
+        tileIndex: leader.position,
+        badge: 'Terdepan -2',
+        title: `Toxic Odor · ${actorPlayer.nama}`,
+        subtitle: `${leader.nama} ditarik mundur 2 petak ke petak #${nextPos}!`
+      });
+      playTrapHit();
+
+      triggerRunnerStep(leader.id, nextPos, 'back');
+      triggerRunnerMotionKind(leader.id, 'knockback', 400);
+
+      setPlayers((prev) =>
+        prev.map((p) => {
+          if (p.id === actorPlayer.id) return { ...p, skill_used: true };
+          if (p.id === leader.id) return { ...p, position: nextPos };
+          return p;
+        })
+      );
+
+      await Promise.all([
+        supabase.from('athlete_players').update({ skill_used: true }).eq('id', actorPlayer.id),
+        supabase.from('athlete_players').update({ position: nextPos }).eq('id', leader.id),
+        supabase
+          .from('athlete_rooms')
+          .update({
+            last_action: `${actorPlayer.nama} memakai Toxic Odor! ${leader.nama} mundur 2 petak!`
+          })
+          .eq('room_code', roomCode)
+      ]);
+      showArenaToast(`${actorPlayer.nama} menarik ${leader.nama} mundur 2 petak!`);
+    } finally {
+      localMovingIdsRef.current.delete(leader.id);
+      isProcessingMoveRef.current = false;
+      setIsProcessingMove(false);
+    }
+  };
+
+  // Mass Wasting: slide 1-2 tiles forward onto opponent's tile instead of rolling
+  const handleGravitySlide = async (actorPlayer, targetOpp) => {
+    if (!actorPlayer || !targetOpp || isProcessingMoveRef.current) return;
+    const diff = (targetOpp.position || 0) - (actorPlayer.position || 0);
+    if (diff < 1 || diff > 2) return;
+    triggerSkillFx({
+      skillId: 'mass_wasting',
+      playerId: actorPlayer.id,
+      tileIndex: actorPlayer.position,
+      badge: `Luncur +${diff}`,
+      title: `Gravity Slide · ${actorPlayer.nama}`,
+      subtitle: `Meluncur menyamakan posisi ${targetOpp.nama} di petak #${targetOpp.position}!`
+    });
+    await executePlayerMove(actorPlayer, diff, { isGravitySlide: true, targetName: targetOpp.nama });
+  };
+
+  const executePlayerMove = async (playerToMove, overrideSteps = null, options = {}) => {
+    if (isProcessingMoveRef.current) return;
+    isProcessingMoveRef.current = true;
+    setIsProcessingMove(true);
+
+    let shuffleInterval = null;
+    try {
+      let roll = overrideSteps !== null ? overrideSteps : Math.floor(1 + Math.random() * 6);
+      if (overrideSteps === null) {
+        setDiceRolling(true);
+        let tickCount = 0;
+        shuffleInterval = setInterval(() => {
+          setDisplayDice(Math.floor(1 + Math.random() * 6));
+          playDiceTick(tickCount++);
+        }, 65);
+        await new Promise(r => setTimeout(r, 780));
+        clearInterval(shuffleInterval);
+        shuffleInterval = null;
+        setDiceRolling(false);
+      }
+
+      setDisplayDice(roll);
+      setLastDice(roll);
+
+      const livePlayersNow = playersRef.current.length > 0 ? playersRef.current : players;
+      const freshMover = livePlayersNow.find((p) => p.id === playerToMove.id) || playerToMove;
+      const charData = ATHLETE_CHARACTERS.find(c => c.id === freshMover.active_character_id);
+      let steps = roll;
+      let effectiveDice = roll;
+      let skillNote = '';
+
+      if (options.isGravitySlide) {
+        skillNote = ` [Gravity Slide: meluncur +${roll} menyamakan ${options.targetName || 'lawan'}!]`;
+      } else if (charData?.id === 'clarifier_unit' && overrideSteps === 3) {
+        skillNote = ` [Steady Settling: maju pasti 3 petak!]`;
+        triggerSkillFx({
+          skillId: 'clarifier_unit',
+          playerId: freshMover.id,
+          tileIndex: freshMover.position,
+          badge: '+3 Pasti',
+          title: `Steady Settling · ${freshMover.nama}`,
+          subtitle: 'Clarifier Unit melaju pasti 3 petak!'
+        });
+      }
+
+      if (charData?.id === 'active_fault' && overrideSteps === null) {
+        const flip = computeTectonicFlip(roll, freshMover.position);
+        if (flip.flipped) {
+          steps = flip.finalRoll;
+          effectiveDice = steps;
+          skillNote = ` [Tectonic Shift: dadu ${roll} dibalik jadi ${steps}!]`;
+          setDisplayDice(steps);
+          setLastDice(steps);
+          triggerSkillFx({
+            skillId: 'active_fault',
+            playerId: freshMover.id,
+            tileIndex: freshMover.position,
+            badge: `${roll} -> ${steps}`,
+            title: `Tectonic Shift · ${freshMover.nama}`,
+            subtitle: `Membalik angka dadu ${roll} menjadi ${steps} petak!`
+          });
         }
       }
 
-      const targetTile = TRACK_TILES.find(t => t.index === currentPos);
-      if (targetTile && currentPos < 24) {
-        if (targetTile.type === 'boost') {
-          skillNote += ` [Meluncur di petak Boost +2!]`;
-          setToastMessage(`${playerToMove.nama} menginjak petak Boost! Meluncur +2 langkah maju!`);
-          await new Promise(r => setTimeout(r, 350));
-          for (let b = 0; b < 2; b++) {
-            if (currentPos >= 24) break;
-            await stepTo(currentPos + 1, 'forward');
+      if (charData?.id === 'alum_coagulant' && (roll === 1 || roll === 2) && overrideSteps === null) {
+        const secondRoll = Math.floor(1 + Math.random() * 6);
+        steps = Math.max(roll, secondRoll);
+        effectiveDice = steps;
+        skillNote = ` [Flash Flocculation: lempar ulang dari ${roll} jadi ${steps}!]`;
+        setDisplayDice(steps);
+        setLastDice(steps);
+        triggerSkillFx({
+          skillId: 'alum_coagulant',
+          playerId: freshMover.id,
+          tileIndex: freshMover.position,
+          badge: `Ulang -> ${steps}`,
+          title: `Flash Flocculation · ${freshMover.nama}`,
+          subtitle: `Lempar ulang dari ${roll}, ambil tertinggi ${steps} petak!`
+        });
+      }
+
+      if (charData?.id === 'activated_sludge' && roll % 2 === 0 && overrideSteps === null) {
+        steps += 1;
+        skillNote = ` [Organic Breakdown: genap +1 langkah!]`;
+        triggerSkillFx({
+          skillId: 'activated_sludge',
+          playerId: freshMover.id,
+          tileIndex: freshMover.position,
+          badge: '+1 Genap',
+          title: `Organic Breakdown · ${freshMover.nama}`,
+          subtitle: `Dadu genap ${roll} mendapat bonus +1 langkah!`
+        });
+      }
+
+      if (charData?.id === 'biogas_methane' && overrideSteps === null) {
+        const minPos = Math.min(...livePlayersNow.map(p => p.position || 0));
+        if ((freshMover.position || 0) === minPos) {
+          steps += 3;
+          skillNote = ` [Methane Flare: posisi bontot +3 langkah!]`;
+          triggerSkillFx({
+            skillId: 'biogas_methane',
+            playerId: freshMover.id,
+            tileIndex: freshMover.position,
+            badge: '+3 Flare',
+            title: `Methane Flare · ${freshMover.nama}`,
+            subtitle: 'Posisi paling belakang memicu lonjakan +3 petak!'
+          });
+        }
+      }
+
+      if (charData?.id === 'magma_pressure' && (freshMover.position || 0) >= 12 && overrideSteps === null) {
+        steps += 2;
+        skillNote = ` [Magma Burst: paruh kedua +2 langkah!]`;
+        triggerSkillFx({
+          skillId: 'magma_pressure',
+          playerId: freshMover.id,
+          tileIndex: freshMover.position,
+          badge: '+2 Magma',
+          title: `Magma Burst · ${freshMover.nama}`,
+          subtitle: 'Paruh kedua lintasan memberi dorongan +2 petak!'
+        });
+      }
+
+      setDiceRollDetails({
+        rollerName: freshMover.nama,
+        charName: charData?.name,
+        roll: effectiveDice,
+        bonus: steps - effectiveDice,
+        totalSteps: steps,
+        skillNote: skillNote
+      });
+
+      const moveIntroText = options.isGravitySlide
+        ? `${freshMover.nama} meluncur +${steps} petak dengan Gravity Slide!`
+        : overrideSteps === 3 && charData?.id === 'clarifier_unit'
+        ? `${freshMover.nama} memakai Steady Settling (Maju Pasti 3 Petak)!`
+        : `${freshMover.nama} melempar dadu: [ ${effectiveDice} ] ${steps !== effectiveDice ? `(Skill +${steps - effectiveDice} = ${steps} Petak)` : ''}`;
+
+      await supabase.from('athlete_rooms').update({
+        round_winners: {
+          last_dice: effectiveDice,
+          total_steps: steps,
+          bonus: steps - effectiveDice,
+          roller_slot: freshMover.slot_number,
+          roller_name: freshMover.nama,
+          char_name: charData?.name,
+          skill_note: skillNote,
+          rolled_at: Date.now()
+        },
+        last_action: moveIntroText
+      }).eq('room_code', roomCode);
+
+      await new Promise(r => setTimeout(r, 360));
+
+      let currentPos = freshMover.position || 0;
+      let gwFinishedPlayer = null;
+      const isKarst = charData?.id === 'karst_conduit';
+      const tailingPlayer = livePlayersNow.find(p => p.active_character_id === 'slurry_tailing' && p.id !== freshMover.id);
+      localMovingIdsRef.current.add(freshMover.id);
+
+      let stepIdx = 0;
+      const stepTo = async (newPos, dir = 'forward') => {
+        currentPos = clampAthletePos(newPos);
+        triggerRunnerStep(freshMover.id, currentPos, dir === 'back' ? 'knockback' : 'hop');
+        playRunnerStep(stepIdx++, dir === 'forward');
+        setPlayers(prev => prev.map(p => p.id === freshMover.id ? { ...p, position: currentPos } : p));
+        await new Promise(r => setTimeout(r, 220));
+      };
+
+      try {
+        for (let s = 1; s <= steps; s++) {
+          if (currentPos >= 24) break;
+          await stepTo(currentPos + 1, 'forward');
+
+          if (tailingPlayer && currentPos === tailingPlayer.position) {
+            if (isKarst) {
+              skillNote += ` [Subterranean Passage: menerobos Slurry Tailing!]`;
+              triggerSkillFx({
+                skillId: 'karst_conduit',
+                playerId: freshMover.id,
+                tileIndex: currentPos,
+                badge: 'Terobos Goa',
+                title: `Subterranean Passage · ${freshMover.nama}`,
+                subtitle: `Menerobos hadangan Slurry Tailing milik ${tailingPlayer.nama}!`
+              });
+            } else {
+              skillNote += ` [Terjebak Viscous Trap dari ${tailingPlayer.nama}!]`;
+              showArenaToast(`${freshMover.nama} terhenti di petak Slurry Tailing milik ${tailingPlayer.nama}!`);
+              triggerSkillFx({
+                skillId: 'slurry_tailing',
+                playerId: tailingPlayer.id,
+                tileIndex: currentPos,
+                badge: 'Terjebak',
+                title: `Viscous Trap · ${tailingPlayer.nama}`,
+                subtitle: `${freshMover.nama} tertahan di petak #${currentPos}!`
+              });
+              await new Promise(r => setTimeout(r, 350));
+              break;
+            }
           }
-        } else if (targetTile.type === 'trap') {
-          const trapPenalty = targetTile.penalty || 2;
-          if (charData?.id === 'phytoremediation') {
-            skillNote += ` [Phyto-Immunity: Kebal jebakan!]`;
-            setToastMessage(`${playerToMove.nama} kebal terhadap jebakan!`);
-            await new Promise(r => setTimeout(r, 300));
+        }
+
+        const targetTile = TRACK_TILES.find(t => t.index === currentPos);
+        if (targetTile && currentPos < 24) {
+          if (targetTile.type === 'boost') {
+            skillNote += ` [Meluncur di petak Boost +2!]`;
+            showArenaToast(`${freshMover.nama} menginjak petak Boost! Meluncur +2 langkah maju!`);
+            playBoostSurge();
+            triggerSkillFx({
+              skillId: 'boost',
+              playerId: freshMover.id,
+              tileIndex: currentPos,
+              badge: 'Maju +2',
+              title: `Dorongan Lintasan · ${freshMover.nama}`,
+              subtitle: `${targetTile.desc || 'Meluncur +2 petak!'}`
+            });
+            await new Promise(r => setTimeout(r, 320));
+            for (let b = 0; b < 2; b++) {
+              if (currentPos >= 24) break;
+              await stepTo(currentPos + 1, 'forward');
+            }
+          } else if (targetTile.type === 'trap') {
+            const trapPenalty = targetTile.penalty || 2;
+            if (charData?.id === 'phytoremediation') {
+              skillNote += ` [Phyto-Immunity: Kebal jebakan!]`;
+              showArenaToast(`${freshMover.nama} kebal terhadap jebakan!`);
+              triggerSkillFx({
+                skillId: 'phytoremediation',
+                playerId: freshMover.id,
+                tileIndex: currentPos,
+                badge: 'Kebal Trap',
+                title: `Phyto-Immunity · ${freshMover.nama}`,
+                subtitle: 'Phytoremediation kebal terhadap jebakan lintasan!'
+              });
+              await new Promise(r => setTimeout(r, 300));
+            } else if (isKarst) {
+              skillNote += ` [Subterranean Passage: menembus jebakan!]`;
+              showArenaToast(`${freshMover.nama} menerobos bawah tanah melewati jebakan!`);
+              triggerSkillFx({
+                skillId: 'karst_conduit',
+                playerId: freshMover.id,
+                tileIndex: currentPos,
+                badge: 'Terobos Goa',
+                title: `Subterranean Passage · ${freshMover.nama}`,
+                subtitle: 'Karst Conduit melewati rintangan tanpa penalti!'
+              });
+              await new Promise(r => setTimeout(r, 300));
+            } else {
+              const trapLabel = targetTile.desc || `jebakan -${trapPenalty}`;
+              skillNote += ` [Terperosok ${trapLabel}!]`;
+              showArenaToast(
+                trapPenalty >= 4
+                  ? `NAAS! ${freshMover.nama} kena ${trapLabel} tepat sebelum Finish! Mundur ${trapPenalty} kotak!`
+                  : `${freshMover.nama} terperosok ${trapLabel}! Melangkah mundur ${trapPenalty} petak!`
+              );
+              playTrapHit();
+              triggerSkillFx({
+                skillId: 'trap',
+                playerId: freshMover.id,
+                tileIndex: currentPos,
+                badge: `Mundur -${trapPenalty}`,
+                title: `Jebakan · ${freshMover.nama}`,
+                subtitle: `${trapLabel}`
+              });
+              await new Promise(r => setTimeout(r, 360));
+              for (let t = 0; t < trapPenalty; t++) {
+                if (currentPos <= 0) break;
+                await stepTo(currentPos - 1, 'back');
+              }
+            }
+          }
+        }
+
+        const livePlayersBeforeEnd = playersRef.current.length > 0 ? playersRef.current : players;
+        const acidPlayer = livePlayersBeforeEnd.find(p => p.active_character_id === 'acid_mine' && p.id !== freshMover.id);
+        if (acidPlayer && acidPlayer.position === currentPos && currentPos < 24) {
+          if (isKarst) {
+            skillNote += ` [Subterranean Passage: lolos dari Acid Mine!]`;
+            triggerSkillFx({
+              skillId: 'karst_conduit',
+              playerId: freshMover.id,
+              tileIndex: currentPos,
+              badge: 'Terobos Goa',
+              title: `Subterranean Passage · ${freshMover.nama}`,
+              subtitle: `Lolos dari semburan Acid Mine milik ${acidPlayer.nama}!`
+            });
           } else {
-            const trapLabel = targetTile.desc || `jebakan -${trapPenalty}`;
-            skillNote += ` [Terperosok ${trapLabel}!]`;
-            setToastMessage(
-              trapPenalty >= 4
-                ? `NAAS! ${playerToMove.nama} kena ${trapLabel} tepat sebelum Finish! Mundur ${trapPenalty} kotak!`
-                : `${playerToMove.nama} terperosok ${trapLabel}! Melangkah mundur ${trapPenalty} petak!`
-            );
-            await new Promise(r => setTimeout(r, 400));
-            for (let t = 0; t < trapPenalty; t++) {
+            skillNote += ` [Terpental Corrosive Leach mundur 3 petak!]`;
+            showArenaToast(`${freshMover.nama} mendarat di petak Acid Mine! Terpental mundur 3 petak!`);
+            playTrapHit();
+            triggerSkillFx({
+              skillId: 'acid_mine',
+              playerId: acidPlayer.id,
+              tileIndex: currentPos,
+              badge: '-3 Korosi',
+              title: `Corrosive Leach · ${acidPlayer.nama}`,
+              subtitle: `${freshMover.nama} terpental mundur 3 petak!`
+            });
+            await new Promise(r => setTimeout(r, 380));
+            for (let a = 0; a < 3; a++) {
               if (currentPos <= 0) break;
               await stepTo(currentPos - 1, 'back');
             }
           }
         }
-      }
 
-      const livePlayersBeforeEnd = playersRef.current.length > 0 ? playersRef.current : players;
-      const acidPlayer = livePlayersBeforeEnd.find(p => p.active_character_id === 'acid_mine' && p.id !== playerToMove.id);
-      if (acidPlayer && acidPlayer.position === currentPos && currentPos < 24) {
-        skillNote += ` [Terpental Corrosive Leach mundur 3 petak!]`;
-        setToastMessage(`${playerToMove.nama} mendarat di petak Acid Mine! Terpental mundur 3 petak!`);
-        await new Promise(r => setTimeout(r, 400));
-        for (let a = 0; a < 3; a++) {
-          if (currentPos <= 0) break;
-          await stepTo(currentPos - 1, 'back');
-        }
-      }
+        await supabase.from('athlete_players').update({
+          position: currentPos
+        }).eq('id', freshMover.id);
 
-      await supabase.from('athlete_players').update({
-        position: currentPos
-      }).eq('id', playerToMove.id);
-
-      const gwPlayer = livePlayersBeforeEnd.find(p => p.active_character_id === 'groundwater' && p.id !== playerToMove.id);
-      if (gwPlayer && playerToMove.position < gwPlayer.position && currentPos > gwPlayer.position) {
-        localMovingIdsRef.current.add(gwPlayer.id);
-        try {
-          let gwPos = gwPlayer.position;
-          setToastMessage(`${gwPlayer.nama} terseret Subsurface Surge maju +2 petak!`);
-          await new Promise(r => setTimeout(r, 350));
-          for (let g = 0; g < 2; g++) {
-            if (gwPos >= 24) break;
-            gwPos += 1;
-            triggerRunnerStep(gwPlayer.id, gwPos, 'forward');
-            setPlayers(prev => prev.map(p => p.id === gwPlayer.id ? { ...p, position: gwPos } : p));
-            await new Promise(r => setTimeout(r, 220));
+        const gwPlayer = livePlayersBeforeEnd.find(p => p.active_character_id === 'groundwater' && p.id !== freshMover.id);
+        if (gwPlayer && (freshMover.position || 0) < gwPlayer.position && currentPos > gwPlayer.position && currentPos < 24) {
+          localMovingIdsRef.current.add(gwPlayer.id);
+          try {
+            let gwPos = gwPlayer.position;
+            showArenaToast(`${gwPlayer.nama} terseret Subsurface Surge maju +2 petak!`);
+            triggerSkillFx({
+              skillId: 'groundwater',
+              playerId: gwPlayer.id,
+              tileIndex: gwPos,
+              badge: '+2 Arus',
+              title: `Subsurface Surge · ${gwPlayer.nama}`,
+              subtitle: 'Disalip lawan, ikut terseret arus bawah tanah +2 petak!'
+            });
+            await new Promise(r => setTimeout(r, 340));
+            for (let g = 0; g < 2; g++) {
+              if (gwPos >= 24) break;
+              gwPos += 1;
+              triggerRunnerStep(gwPlayer.id, gwPos, 'hop');
+              playRunnerStep(g, true);
+              setPlayers(prev => prev.map(p => p.id === gwPlayer.id ? { ...p, position: gwPos } : p));
+              await new Promise(r => setTimeout(r, 220));
+            }
+            await supabase.from('athlete_players').update({ position: gwPos }).eq('id', gwPlayer.id);
+            skillNote += ` [${gwPlayer.nama} terseret Subsurface Surge +2!]`;
+            if (gwPos >= 24) {
+              gwFinishedPlayer = gwPlayer;
+            }
+          } finally {
+            localMovingIdsRef.current.delete(gwPlayer.id);
           }
-          await supabase.from('athlete_players').update({ position: gwPos }).eq('id', gwPlayer.id);
-          skillNote += ` [${gwPlayer.nama} terseret Subsurface Surge +2!]`;
-        } finally {
-          localMovingIdsRef.current.delete(gwPlayer.id);
         }
+      } finally {
+        localMovingIdsRef.current.delete(freshMover.id);
+      }
+
+      if (currentPos >= 24 || gwFinishedPlayer) {
+        const winner = currentPos >= 24 ? freshMover : gwFinishedPlayer;
+        const winnerChar = ATHLETE_CHARACTERS.find((c) => c.id === winner.active_character_id);
+        bonusRollsRef.current = { slot: null, count: 0 };
+        playFinishFanfare();
+        const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!prefersReducedMotion) {
+          confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
+        }
+        await handleFinishRound(winner, `${winner.nama} (${winnerChar?.name || 'Atlet'}) Menembus Garis FINISH!`);
+        return;
+      }
+
+      const latestPlayers = playersRef.current.length > 0 ? playersRef.current : players;
+      const latestRoom = roomDataRef.current || roomData;
+      const currentSlotIdx = latestPlayers.findIndex(p => p.slot_number === latestRoom.current_turn_slot);
+      const safeIdx = currentSlotIdx >= 0 ? currentSlotIdx : 0;
+      const nextSlotIdx = (safeIdx + 1) % latestPlayers.length;
+      const nextSlot = latestPlayers[nextSlotIdx].slot_number;
+      const nextPlayer = latestPlayers[nextSlotIdx];
+
+      const sameSlotBonusCount =
+        bonusRollsRef.current.slot === freshMover.slot_number ? bonusRollsRef.current.count : 0;
+
+      if (charData?.id === 'compost_nutrient' && roll === 6 && overrideSteps === null && sameSlotBonusCount < 2) {
+        bonusRollsRef.current = { slot: freshMover.slot_number, count: sameSlotBonusCount + 1 };
+        triggerSkillFx({
+          skillId: 'compost_nutrient',
+          playerId: freshMover.id,
+          tileIndex: currentPos,
+          badge: 'Lempar Lagi',
+          title: `Bio-Enrichment · ${freshMover.nama}`,
+          subtitle: `Dadu angka 6! Dapat 1x lemparan tambahan (${sameSlotBonusCount + 1}/2)!`
+        });
+        await supabase.from('athlete_rooms').update({
+          last_action: `${freshMover.nama} dapat angka 6! Bio-Enrichment memberi giliran tambahan (${sameSlotBonusCount + 1}/2)!`
+        }).eq('room_code', roomCode);
+      } else {
+        bonusRollsRef.current = { slot: null, count: 0 };
+        await supabase.from('athlete_rooms').update({
+          current_turn_slot: nextSlot,
+          last_action: `${freshMover.nama} melangkah ${steps} petak (ke petak ${currentPos}).${skillNote} Giliran: ${nextPlayer.nama}.`
+        }).eq('room_code', roomCode);
       }
     } finally {
-      localMovingIdsRef.current.delete(playerToMove.id);
-    }
-
-    if (currentPos >= 24) {
-      bonusRollsRef.current = { slot: null, count: 0 };
-      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (!prefersReducedMotion) {
-        confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
-      }
-      await handleFinishRound(playerToMove, `${playerToMove.nama} (${charData?.name}) Menembus Garis FINISH!`);
+      if (shuffleInterval) clearInterval(shuffleInterval);
+      setDiceRolling(false);
+      isProcessingMoveRef.current = false;
       setIsProcessingMove(false);
-      return;
     }
-
-    const latestPlayers = playersRef.current.length > 0 ? playersRef.current : players;
-    const latestRoom = roomDataRef.current || roomData;
-    const currentSlotIdx = latestPlayers.findIndex(p => p.slot_number === latestRoom.current_turn_slot);
-    const safeIdx = currentSlotIdx >= 0 ? currentSlotIdx : 0;
-    const nextSlotIdx = (safeIdx + 1) % latestPlayers.length;
-    const nextSlot = latestPlayers[nextSlotIdx].slot_number;
-    const nextPlayer = latestPlayers[nextSlotIdx];
-
-    const sameSlotBonusCount =
-      bonusRollsRef.current.slot === playerToMove.slot_number ? bonusRollsRef.current.count : 0;
-
-    if (charData?.id === 'compost_nutrient' && roll === 6 && sameSlotBonusCount < 2) {
-      bonusRollsRef.current = { slot: playerToMove.slot_number, count: sameSlotBonusCount + 1 };
-      await supabase.from('athlete_rooms').update({
-        last_action: `${playerToMove.nama} dapat angka 6! Bio-Enrichment memberi giliran tambahan (${sameSlotBonusCount + 1}/2)!`
-      }).eq('room_code', roomCode);
-    } else {
-      bonusRollsRef.current = { slot: null, count: 0 };
-      await supabase.from('athlete_rooms').update({
-        current_turn_slot: nextSlot,
-        last_action: `${playerToMove.nama} melangkah ${steps} petak (ke petak ${currentPos}).${skillNote} Giliran: ${nextPlayer.nama}.`
-      }).eq('room_code', roomCode);
-    }
-
-    setIsProcessingMove(false);
   };
 
   const handleFinishRound = async (finisher, victoryText) => {
@@ -1249,8 +1725,9 @@ export default function MagicalAthleteGame({ onBack, initialRoomCode = '' }) {
   };
 
   const handleResetGame = async () => {
-    if (!isHost) return;
+    if (!isHost && !currentUser.isAdmin) return;
     if (!confirm('Yakin ingin mereset permainan kembali ke Lobi?')) return;
+    dissolvedFxRoundRef.current = 0;
 
     await supabase.from('athlete_rooms').update({
       status: 'LOBBY',
@@ -1770,8 +2247,31 @@ export default function MagicalAthleteGame({ onBack, initialRoomCode = '' }) {
     );
   }
 
+  const isActiveRace =
+    roomData?.status === 'RACING' ||
+    roomData?.status === 'ROUND_OVER' ||
+    roomData?.status === 'GAME_OVER';
+
+  const liveMyPlayer = animatedPlayers.find((p) => p.nim === currentUser.nim) || myPlayer;
+  const canClarifierFixed3 = liveMyPlayer?.active_character_id === 'clarifier_unit';
+  const canCompactorCrush =
+    liveMyPlayer?.active_character_id === 'waste_compactor' &&
+    !liveMyPlayer.skill_used &&
+    computeCompactorTargets(liveMyPlayer.slot_number, animatedPlayers).length > 0;
+  const canLeachatePull =
+    liveMyPlayer?.active_character_id === 'leachate' &&
+    !liveMyPlayer.skill_used &&
+    Boolean(findLeadingOpponent(liveMyPlayer.slot_number, animatedPlayers));
+  const gravitySlideTarget =
+    liveMyPlayer?.active_character_id === 'mass_wasting'
+      ? findGravitySlideTarget(
+          liveMyPlayer.position,
+          animatedPlayers.filter((p) => p.slot_number !== liveMyPlayer.slot_number)
+        )
+      : null;
+
   return (
-    <div className="min-h-screen bg-[#FAF6EE] text-stone-900 pb-16">
+    <div className={`min-h-screen bg-[#FAF6EE] text-stone-900 ${isActiveRace ? 'pb-3' : 'pb-16'}`}>
       <header className="sticky top-0 z-40 bg-[#FAF6EE] border-b border-[#DED6C6] px-4 py-3">
         <div className="max-w-6xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -1828,7 +2328,7 @@ export default function MagicalAthleteGame({ onBack, initialRoomCode = '' }) {
         </div>
       </header>
 
-      {toastMessage && (
+      {toastMessage && !isActiveRace && (
         <div className="max-w-4xl mx-auto mt-4 px-4">
           <div className="p-3.5 bg-white border border-amber-400/40 rounded-xl text-amber-800 text-xs sm:text-sm font-mono flex items-center justify-between">
             <span>{toastMessage}</span>
@@ -2189,263 +2689,83 @@ export default function MagicalAthleteGame({ onBack, initialRoomCode = '' }) {
         </main>
       )}
 
-      {(roomData?.status === 'RACING' || roomData?.status === 'ROUND_OVER' || roomData?.status === 'GAME_OVER') && (
-        <main className="max-w-6xl mx-auto mt-6 px-4">
-          <div className="bg-white border border-[#DED6C6] rounded-2xl p-4 sm:p-5 mb-6">
-            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-4">
-              <div>
-                <p className="text-xs font-mono font-bold text-amber-700 uppercase tracking-wider">
-                  Sirkuit Stadion 24 Petak
-                </p>
-                <h2 className="text-xl font-bold text-stone-900">
-                  Ronde {roomData.current_round} dari 4
-                </h2>
-              </div>
-
-              {roomData.status === 'ROUND_OVER' && isHost && (
-                <button
-                  type="button"
-                  onClick={handleNextRound}
-                  className="min-h-[48px] px-6 py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold rounded-xl text-sm shadow-md transition-colors"
-                >
-                  Lanjut ke Ronde {roomData.current_round + 1}
-                </button>
-              )}
-            </div>
-
-            {/* PANEL KONTROL DADU & GILIRAN UNTUK LAYAR HP (< MD) */}
-            <div className="md:hidden mb-4 rounded-2xl border border-[#DED6C6] bg-[#FAF6EE] p-4 text-center">
-              {renderInfieldControl()}
-            </div>
-
-            {/* LINTASAN RESPONSIF LAYAR HP (< MD): 4 KOLOM TANPA SCROLL HORIZONTAL */}
-            <div className="md:hidden grid grid-cols-4 gap-2 bg-[#F3EDE0] p-3 rounded-2xl border border-[#DED6C6]">
-              {TRACK_TILES.slice(0, 24).map(tile => renderTile(tile, true))}
-            </div>
-
-            {/* LINTASAN OVAL STADION DESKTOP (MD KE ATAS): 8 KOLOM X 6 BARIS */}
-            <div className="hidden md:block p-4 bg-[#F3EDE0] rounded-2xl border border-[#DED6C6] shadow-md">
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(8, minmax(0, 1fr))',
-                  gridTemplateRows: 'repeat(6, minmax(0, 1fr))',
-                  gap: '0.5rem'
-                }}
-                className="relative"
-              >
-                {TRACK_TILES.slice(0, 24).map(tile => renderTile(tile, false))}
-
-                <div
-                  style={{
-                    gridColumn: '2 / 8',
-                    gridRow: '2 / 6'
-                  }}
-                  className="rounded-2xl border border-[#DED6C6] bg-[#FAF6EE] p-5 flex flex-col justify-between items-center text-center relative overflow-hidden my-0.5"
-                >
-                  {renderInfieldControl()}
-                </div>
-
-                {/* Persistent Freestanding Runner Overlay: characters sprint smoothly tile-to-tile */}
-                <div className="pointer-events-none absolute inset-0 z-20">
-                  {(() => {
-                    const tileGroups = new Map();
-                    players.forEach((p) => {
-                      const pos = clampAthletePos(runnerPositions[p.id] ?? p.position);
-                      const groupKey = pos >= 24 ? 0 : pos;
-                      if (!tileGroups.has(groupKey)) tileGroups.set(groupKey, []);
-                      tileGroups.get(groupKey).push(p.id);
-                    });
-
-                    return players.map((p) => {
-                      const pos = clampAthletePos(runnerPositions[p.id] ?? p.position);
-                      const groupKey = pos >= 24 ? 0 : pos;
-                      const group = tileGroups.get(groupKey) || [p.id];
-                      const slotIdx = Math.max(0, group.indexOf(p.id));
-                      const tilePct = getAthleteTilePercent(pos);
-                      const offset = getAthleteSlotOffset(slotIdx, group.length);
-                      const char = ATHLETE_CHARACTERS.find((c) => c.id === p.active_character_id);
-                      const colorConfig = PLAYER_COLORS[p.slot_number - 1];
-                      const isCurrentTurn =
-                        roomData?.status === 'RACING' && roomData?.current_turn_slot === p.slot_number;
-                      const motion = runnerMotion[p.id] || null;
-                      const hasFinished = pos >= 24;
-
-                      return (
-                        <div
-                          key={p.id}
-                          style={{
-                            left: `${tilePct.x + offset.dx}%`,
-                            top: `${tilePct.y + offset.dy}%`
-                          }}
-                          className={`ath-runner-wrap ${motion ? 'z-30' : isCurrentTurn ? 'z-[25]' : 'z-20'}`}
-                        >
-                          <RunnerSprite
-                            char={char}
-                            colorConfig={colorConfig}
-                            slotNumber={p.slot_number}
-                            playerName={p.nama}
-                            motion={motion}
-                            facingLeft={tilePct.facingLeft}
-                            isCurrentTurn={isCurrentTurn}
-                            hasFinished={hasFinished}
-                          />
-                        </div>
-                      );
-                    });
-                  })()}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-            {players.map(p => {
-              const char = ATHLETE_CHARACTERS.find(c => c.id === p.active_character_id);
-              const colorConfig = PLAYER_COLORS[p.slot_number - 1];
-              const isCurrentTurn = roomData.status === 'RACING' && roomData.current_turn_slot === p.slot_number;
-
-              return (
-                <div
-                  key={p.id}
-                  className={`p-4 rounded-2xl border transition-colors ${
-                    isCurrentTurn
-                      ? `${colorConfig.border} bg-white ring-2 ring-amber-400`
-                      : 'bg-white border-[#DED6C6]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-2">
-                    <span className={`text-xs font-mono px-2.5 py-0.5 rounded font-bold ${colorConfig.badge}`}>
-                      P{p.slot_number}
-                    </span>
-                    <span className="text-xs font-mono font-bold text-amber-700">
-                      {p.score || 0} Poin
-                    </span>
-                  </div>
-
-                  <div className="font-bold text-base text-stone-900">{p.nama}</div>
-                  <div className="text-xs font-mono text-stone-600 mb-3">Posisi: Petak {p.position} / 24</div>
-
-                  {char && (
-                    <div className="p-3 bg-[#FAF6EE] border border-[#DED6C6] rounded-xl">
-                      <div className="flex items-center gap-2.5 mb-1">
-                        <div className="w-11 h-11 rounded-lg bg-white border border-[#E5DFD2] p-1 flex items-center justify-center shrink-0">
-                          <AthleteMascot char={char} className="w-9 h-9" />
-                        </div>
-                        <div>
-                          <div className="text-xs font-bold text-stone-900">{char.name}</div>
-                          <div className="text-xs font-mono text-green-800">{char.skillName}</div>
-                        </div>
-                      </div>
-                      <div className="text-xs text-stone-600 leading-snug mt-1">
-                        {char.skillDesc}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {roomData.status === 'GAME_OVER' && (
-            <div
-              className="fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="gameover-modal-title"
-            >
-              <div className="bg-white border border-amber-400/60 p-8 rounded-2xl max-w-lg w-full text-center shadow-xl">
-                <p className="text-xs font-mono font-bold text-amber-700 uppercase tracking-wider mb-1">
-                  Turnamen 4 Ronde Selesai
-                </p>
-                <h2 id="gameover-modal-title" className="text-3xl font-bold text-stone-900 mb-6">
-                  Juara Olimpiade TL 2016
-                </h2>
-
-                <div className="space-y-3 mb-6">
-                  {[...players]
-                    .sort((a, b) => (b.score || 0) - (a.score || 0))
-                    .map((p, idx) => (
-                      <div
-                        key={p.id}
-                        className={`p-4 rounded-xl border flex items-center justify-between ${
-                          idx === 0
-                            ? 'bg-[#FAF6EE] border-amber-400 text-amber-800 font-bold'
-                            : 'bg-[#FAF6EE] border-[#DED6C6] text-stone-800'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3">
-                          <span className="text-sm font-mono font-bold text-amber-700">
-                            #{idx + 1}
-                          </span>
-                          <div className="text-left">
-                            <div className="text-sm font-bold text-stone-900">{p.nama}</div>
-                            <div className="text-xs font-mono text-stone-600">NIM: {p.nim}</div>
-                          </div>
-                        </div>
-                        <div className="text-right">
-                          <div className="text-base font-bold font-mono text-green-800">
-                            {p.score || 0} Medali
-                          </div>
-                          {!p.is_bot && idx < 3 && (
-                            <div className="text-[11px] font-mono text-amber-800">
-                              {isTrialSession ? 'Mode Uji Coba' : `+${[3000, 1500, 750][idx]} Poin`}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                </div>
-
-                <div className="flex flex-col gap-3">
-                  <StoryShareButton
-                    label="Bagikan Hasil Turnamen ke IG Story"
-                    variant="primary"
-                    className="w-full"
-                    getPayload={() => {
-                      const sorted = [...players].sort((a, b) => (b.score || 0) - (a.score || 0));
-                      const winner = sorted[0];
-                      const isMeWinner = winner?.nim === currentUser.nim;
-                      const myEntry = sorted.find((p) => p.nim === currentUser.nim);
-                      const myRank = myEntry ? sorted.indexOf(myEntry) + 1 : null;
-                      return {
-                        variant: 'session',
-                        badge: 'MAGICAL ATHLETE TL16',
-                        name: currentUser.nama || 'Alumni TL 2016',
-                        subtitle: `Ruang ${roomCode || '-'}  |  Turnamen 4 Ronde`,
-                        nim: currentUser.nim || '',
-                        avatarConfig: getLocalAvatarConfig(currentUser.nim),
-                        accent: isMeWinner ? '#B45309' : '#14532D',
-                        ringColor: isMeWinner ? '#D97706' : '#14532D',
-                        scoreText: isMeWinner ? 'JUARA OLIMPIADE TL16!' : (myRank ? `PERINGKAT #${myRank}` : 'TURNAMEN SELESAI'),
-                        scoreLabel: winner ? `Juara sesi: ${winner.nama} (${winner.score || 0} Poin)` : 'Turnamen 4 Ronde Selesai',
-                        sessionTitle: 'PESERTA BALAPAN SESI INI',
-                        sessionPlayers: sorted.map((p, idx) => ({
-                          rank: `#${idx + 1}`,
-                          nama: p.nama,
-                          meta: p.is_bot ? 'Bot Simulasi' : `NIM ${p.nim}`,
-                          scoreText: `${p.score || 0} Poin`,
-                          isMe: p.nim === currentUser.nim
-                        })),
-                        filename: `magical-athlete-tl16-${roomCode || 'turnamen'}.png`,
-                        shareTitle: 'Hasil Turnamen Magical Athlete TL16',
-                        shareText: `Turnamen 4 ronde Magical Athlete TL16 di ruang ${roomCode} selesai!`
-                      };
-                    }}
-                  />
-                  {currentUser.isAdmin && (
-                    <button
-                      type="button"
-                      onClick={handleResetGame}
-                      className="w-full min-h-[48px] py-3.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold rounded-xl transition-colors shadow-md"
-                    >
-                      Mulai Pertandingan Baru
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
+      {isActiveRace && (
+        <main className="mx-auto mt-2 max-w-[1440px] px-2 sm:mt-3 sm:px-4">
+          <AthleteIsoScene
+            players={animatedPlayers}
+            currentTurnSlot={roomData?.current_turn_slot}
+            roomStatus={roomData?.status}
+            runnerMotionMap={runnerMotionMap}
+            activeSkillFx={activeSkillFx}
+            activeEmotes={activeEmotes}
+            selectedTileIdx={selectedTileIdx}
+            onSelectTile={(idx) => setSelectedTileIdx((prev) => (prev === idx ? null : idx))}
+            cameraMode={cameraMode}
+            onCameraModeChange={setCameraMode}
+            focusPlayerId={focusPlayerId}
+            focusStamp={focusStamp}
+          >
+            <AthleteGameHud
+              roomData={{ ...roomData, total_rounds: 4 }}
+              players={animatedPlayers}
+              myPlayer={liveMyPlayer}
+              currentUser={currentUser}
+              isTrialSession={isTrialSession}
+              isHost={isHost}
+              isAdmin={currentUser.isAdmin}
+              isRolling={diceRolling}
+              isStepping={isProcessingMove && !diceRolling}
+              diceValue={displayDice || lastDice || 1}
+              activeSkillFx={activeSkillFx}
+              toastMessage={toastMessage}
+              cameraMode={cameraMode}
+              focusPlayerId={focusPlayerId}
+              selectedTileIdx={selectedTileIdx}
+              sfxEnabled={sfxEnabled}
+              canClarifierFixed3={canClarifierFixed3}
+              canCompactorCrush={canCompactorCrush}
+              canLeachatePull={canLeachatePull}
+              gravitySlideTarget={gravitySlideTarget}
+              onRollDice={() => liveMyPlayer && executePlayerMove(liveMyPlayer, null)}
+              onClarifierFixed3={() => liveMyPlayer && executePlayerMove(liveMyPlayer, 3)}
+              onCompactorCrush={() => liveMyPlayer && handleCompactorCrush(liveMyPlayer)}
+              onLeachatePull={() => liveMyPlayer && handleLeachatePull(liveMyPlayer)}
+              onGravitySlide={(target) => liveMyPlayer && handleGravitySlide(liveMyPlayer, target)}
+              onTriggerBotTurn={() => {
+                const bot = animatedPlayers.find((p) => p.slot_number === roomData?.current_turn_slot);
+                if (bot) runBotTurn(bot);
+              }}
+              onStartNextRound={handleNextRound}
+              onResetGame={handleResetGame}
+              onLeaveRoom={handleLeaveRoom}
+              onToggleOverview={() => {
+                if (cameraMode === 'overview') {
+                  setCameraMode('follow');
+                  setFocusPlayerId(null);
+                  setFocusStamp((s) => s + 1);
+                } else {
+                  setCameraMode('overview');
+                }
+              }}
+              onRefocusActive={() => {
+                setCameraMode('follow');
+                setFocusPlayerId(null);
+                setFocusStamp((s) => s + 1);
+              }}
+              onFocusPlayer={(pid) => {
+                setCameraMode('follow');
+                setFocusPlayerId(pid);
+                setFocusStamp((s) => s + 1);
+              }}
+              onToggleSfx={() => {
+                const next = !sfxEnabled;
+                setAthleteSfxEnabled(next);
+                setSfxEnabled(next);
+              }}
+              onSendEmote={handleSendEmote}
+              onCloseTilePopover={() => setSelectedTileIdx(null)}
+            />
+          </AthleteIsoScene>
         </main>
       )}
 
@@ -2521,280 +2841,6 @@ export default function MagicalAthleteGame({ onBack, initialRoomCode = '' }) {
           </div>
         </div>
       )}
-    </div>
-  );
-
-  function renderInfieldControl() {
-    return (
-      <>
-        <div className="mb-2">
-          <p className="text-xs font-mono font-bold text-amber-700 uppercase tracking-wider">
-            Sirkuit Atletik TL 2016 (1 Putaran Penuh)
-          </p>
-        </div>
-
-        <div className="flex flex-col items-center justify-center gap-3 my-auto py-2 w-full max-w-lg mx-auto">
-          {roomData.status === 'RACING' && (() => {
-            const isMyTurn = mySlot === roomData.current_turn_slot;
-            const activePlayer = players.find(p => p.slot_number === roomData.current_turn_slot);
-            const activeChar = ATHLETE_CHARACTERS.find(c => c.id === activePlayer?.active_character_id);
-
-            return (
-              <div className="flex flex-col items-center gap-3 w-full">
-                <div className="text-xs sm:text-sm font-mono text-stone-800 flex flex-wrap items-center justify-center gap-2">
-                  <span>Giliran:</span>
-                  <strong className="text-stone-900 bg-white px-3 py-1 rounded-xl border border-[#DED6C6] flex items-center gap-1.5">
-                    <AthleteMascot char={activeChar} className="w-6 h-6" />
-                    <span>{activePlayer?.nama}</span>
-                    <span className="text-xs text-stone-600 font-normal">({activeChar?.name || `Slot ${activePlayer?.slot_number}`})</span>
-                  </strong>
-                </div>
-
-                <div className="flex items-center justify-center gap-4 sm:gap-6 p-3 sm:p-4 rounded-2xl bg-[#F3EDE0] border border-[#DED6C6] w-full max-w-md my-0.5">
-                  <div className="flex flex-col items-center gap-1">
-                    <DiceCube value={displayDice || 1} isRolling={diceRolling} />
-                    <span className="text-[10px] font-mono text-stone-600 font-bold uppercase tracking-wider">
-                      {diceRolling ? 'Mengocok...' : 'Dadu'}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-col items-start justify-center flex-1">
-                    <div className="text-xs font-mono uppercase tracking-wider text-stone-600">
-                      {diceRolling ? 'Mengacak Angka...' : diceRollDetails?.rollerName ? `Lemparan ${diceRollDetails.rollerName}:` : 'Angka Dadu:'}
-                    </div>
-
-                    <div className="flex items-center gap-3 mt-1">
-                      <div className={`text-2xl sm:text-3xl font-mono font-bold px-4 py-1.5 rounded-xl flex items-center gap-2 border ${
-                        diceRolling
-                          ? 'bg-white text-amber-800 border-amber-400/50'
-                          : 'bg-amber-400 text-slate-950 border-amber-300'
-                      }`}>
-                        <span>{diceRolling ? '...' : (displayDice || '-')}</span>
-                      </div>
-
-                      {!diceRolling && diceRollDetails && (
-                        <div className="flex flex-col text-left">
-                          <span className="text-xs sm:text-sm font-bold text-stone-900 font-mono">
-                            = {diceRollDetails.totalSteps} Petak
-                          </span>
-                          {diceRollDetails.bonus !== 0 && (
-                            <span className={`text-xs font-mono font-bold ${diceRollDetails.bonus > 0 ? 'text-green-800' : 'text-rose-700'}`}>
-                              {diceRollDetails.bonus > 0 ? `(+${diceRollDetails.bonus} Bonus Skill)` : `(${diceRollDetails.bonus} Penalti)`}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {!diceRolling && diceRollDetails?.skillNote && (
-                      <div className="text-xs font-mono text-green-900 mt-1.5 line-clamp-2 text-left bg-[#FAF6EE] px-2.5 py-1 rounded-lg border border-emerald-500/30">
-                        {diceRollDetails.skillNote.trim()}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {isMyTurn ? (
-                  <div className="flex flex-wrap items-center justify-center gap-3">
-                    {myPlayer?.active_character_id === 'clarifier_unit' && (
-                      <button
-                        type="button"
-                        onClick={() => executePlayerMove(myPlayer, 3)}
-                        disabled={diceRolling || isProcessingMove}
-                        className="min-h-[48px] px-5 py-3 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl font-mono text-xs font-bold transition-colors"
-                      >
-                        Maju Pasti 3 Langkah
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => executePlayerMove(myPlayer, null)}
-                      disabled={diceRolling || isProcessingMove}
-                      className={`min-h-[48px] px-8 py-3 rounded-xl uppercase tracking-wider font-mono text-sm font-bold transition-colors shadow-md ${
-                        diceRolling || isProcessingMove
-                          ? 'bg-[#E7DFCE] text-stone-600 border border-[#C7BDA8] cursor-not-allowed'
-                          : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
-                      }`}
-                    >
-                      {diceRolling ? 'Mengocok Dadu...' : 'Lempar Dadu Sekarang'}
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    <div className="px-4 py-2.5 bg-[#F3EDE0] border border-[#DED6C6] rounded-xl text-xs font-mono text-stone-600">
-                      Menunggu <strong className="text-stone-900">{activePlayer?.nama}</strong> melangkah di lintasan...
-                    </div>
-                    {activePlayer?.is_bot && isHost && (
-                      <button
-                        type="button"
-                        onClick={() => executePlayerMove(activePlayer, null)}
-                        disabled={diceRolling || isProcessingMove}
-                        className="min-h-[44px] px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold rounded-xl transition-colors"
-                      >
-                        Jalankan Giliran Bot
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-        </div>
-
-        <div className="w-full max-w-xl grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-[#DED6C6] mx-auto">
-          {players.map(p => {
-            const colorConfig = PLAYER_COLORS[p.slot_number - 1];
-            const pct = Math.min(100, Math.round((p.position / 24) * 100));
-            return (
-              <div key={p.id} className="p-2 bg-[#F3EDE0] rounded-xl border border-[#DED6C6] text-left">
-                <div className="flex items-center justify-between text-xs font-mono mb-1">
-                  <span className="font-bold text-stone-900 truncate max-w-[75px]">{p.nama}</span>
-                  <span className={colorConfig.text}>{pct}%</span>
-                </div>
-                <div className="w-full bg-white h-1.5 rounded-full overflow-hidden">
-                  <div
-                    style={{ width: `${pct}%` }}
-                    className={`h-full rounded-full transition-all duration-500 ${colorConfig.badge.split(' ')[0]}`}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </>
-    );
-  }
-
-  function renderTile(tile, isCompactMobile = false) {
-    const isStartFinish = tile.index === 0 || tile.type === 'start_finish';
-    const isHeavyTrap = tile.type === 'trap' && (tile.penalty || 2) >= 4;
-    const trapPenalty = tile.penalty || 2;
-    const racersOnThisTile = isCompactMobile
-      ? players.filter(p => {
-          const pos = clampAthletePos(runnerPositions[p.id] ?? p.position);
-          if (isStartFinish) return pos === 0 || pos >= 24;
-          return pos === tile.index;
-        })
-      : [];
-    const coord = TRACK_LOOP_COORDS[tile.index] || { col: 1, row: 1, dir: 'Kanan' };
-
-    return (
-      <div
-        key={tile.index}
-        style={
-          isCompactMobile
-            ? undefined
-            : {
-                gridColumn: coord.col,
-                gridRow: coord.row
-              }
-        }
-        className={`h-20 sm:h-24 rounded-xl border p-1.5 sm:p-2 flex flex-col justify-between relative transition-colors ${
-          isStartFinish
-            ? 'bg-[#FAF6EE] border-2 border-amber-400'
-            : tile.type === 'boost'
-            ? 'bg-green-50 border-emerald-400/70'
-            : isHeavyTrap
-            ? 'bg-rose-100 border-2 border-rose-600'
-            : tile.type === 'trap'
-            ? 'bg-rose-50 border-rose-400/70'
-            : tile.type === 'halfway'
-            ? 'bg-white border-amber-400/60'
-            : 'bg-[#FAF6EE] border-[#DED6C6]'
-        }`}
-      >
-        <div className="flex items-center justify-between">
-          <span className={`text-[10px] sm:text-xs font-mono font-bold ${isStartFinish ? 'text-amber-800' : isHeavyTrap ? 'text-rose-900' : 'text-stone-800'}`}>
-            {isStartFinish ? '0/24' : `#${tile.label}`}
-          </span>
-          {tile.type === 'boost' && <span className="text-[10px] font-mono font-bold text-green-900">+2</span>}
-          {tile.type === 'trap' && (
-            <span className={`text-[10px] font-mono font-bold ${isHeavyTrap ? 'text-rose-900 bg-rose-200 px-1 rounded' : 'text-rose-700'}`}>
-              -{trapPenalty}
-            </span>
-          )}
-          {tile.type === 'halfway' && <span className="text-[10px] font-mono font-bold text-amber-800">Tengah</span>}
-        </div>
-
-        {isCompactMobile && (
-          <div className="flex flex-wrap items-end justify-center gap-1 my-auto">
-            {racersOnThisTile.map(p => {
-              const char = ATHLETE_CHARACTERS.find(c => c.id === p.active_character_id);
-              const colorConfig = PLAYER_COLORS[p.slot_number - 1];
-              const isCurrentTurn = roomData?.status === 'RACING' && roomData?.current_turn_slot === p.slot_number;
-              const motion = runnerMotion[p.id] || null;
-              const pos = clampAthletePos(runnerPositions[p.id] ?? p.position);
-              const hasFinished = pos >= 24;
-
-              return (
-                <RunnerSprite
-                  key={p.id}
-                  char={char}
-                  colorConfig={colorConfig}
-                  slotNumber={p.slot_number}
-                  playerName={p.nama}
-                  motion={motion}
-                  facingLeft={false}
-                  isCurrentTurn={isCurrentTurn}
-                  hasFinished={hasFinished}
-                  compact
-                />
-              );
-            })}
-          </div>
-        )}
-
-        <div className={`text-[9px] font-mono truncate text-center ${isHeavyTrap ? 'text-rose-900 font-bold' : 'text-stone-600'}`}>
-          {isStartFinish && <span className="text-amber-800 font-bold">START/FINISH</span>}
-          {tile.type === 'boost' && 'Maju +2'}
-          {tile.type === 'trap' && (isHeavyTrap ? 'Jebakan -4!' : `Mundur -${trapPenalty}`)}
-          {tile.type === 'halfway' && 'Petak 12'}
-        </div>
-      </div>
-    );
-  }
-}
-
-const DICE_PIPS = {
-  1: [4],
-  2: [0, 8],
-  3: [0, 4, 8],
-  4: [0, 2, 6, 8],
-  5: [0, 2, 4, 6, 8],
-  6: [0, 2, 3, 5, 6, 8]
-};
-
-function DiceCube({ value = 1, isRolling = false }) {
-  const pips = DICE_PIPS[value] || DICE_PIPS[1];
-  const isOne = value === 1;
-
-  return (
-    <div
-      className={`relative w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-slate-100 p-2 sm:p-2.5 border-2 border-[#C7BDA8] flex items-center justify-center transition-transform duration-200 select-none shadow-md ${
-        isRolling
-          ? 'ring-2 ring-amber-400 rotate-6 scale-105'
-          : 'ring-2 ring-amber-400/80'
-      }`}
-    >
-      <div className="grid grid-cols-3 grid-rows-3 gap-1 sm:gap-1.5 w-full h-full">
-        {[0, 1, 2, 3, 4, 5, 6, 7, 8].map(idx => {
-          const hasPip = pips.includes(idx);
-          if (!hasPip) {
-            return <div key={idx} className="w-full h-full" />;
-          }
-          return (
-            <div
-              key={idx}
-              className={`w-full h-full rounded-full ${
-                isOne && idx === 4
-                  ? 'bg-rose-600 scale-110'
-                  : 'bg-[#FAF6EE]'
-              }`}
-            />
-          );
-        })}
-      </div>
     </div>
   );
 }
