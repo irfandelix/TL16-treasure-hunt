@@ -1,8 +1,12 @@
-const ADMIN_PASSWORD_DIGEST = '16df4368-85e8e8f8';
+const DEFAULT_ADMIN_PASSWORD_DIGEST = '16df4368-85e8e8f8';
+const ADMIN_PASSWORD_DIGEST =
+  typeof __ADMIN_PASSWORD_DIGEST__ === 'string' && __ADMIN_PASSWORD_DIGEST__
+    ? __ADMIN_PASSWORD_DIGEST__
+    : DEFAULT_ADMIN_PASSWORD_DIGEST;
 const ADMIN_SESSION_DIGEST = 'b7ad7ded-a73252f6';
 const ADMIN_SESSION_KEY = 'admin_session_verified';
 
-function hashAdminSecret(value) {
+export function hashAdminSecret(value) {
   let a = 0x811c9dc5;
   let b = 0x01000193;
   const full = `tl16-panitia:${value}`;
