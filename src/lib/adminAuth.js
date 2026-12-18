@@ -1,4 +1,4 @@
-const ADMIN_PASSWORD_DIGEST = 'e89cbdf3-06c1de10';
+const ADMIN_PASSWORD_DIGEST = '16df4368-85e8e8f8';
 const ADMIN_SESSION_DIGEST = 'b7ad7ded-a73252f6';
 const ADMIN_SESSION_KEY = 'admin_session_verified';
 
