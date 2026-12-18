@@ -1,5 +1,31 @@
 export const UPDATES_LOG = [
   {
+    id: 'upd-054',
+    date: '18 Desember 2026',
+    version: 'v2.10.2',
+    category: 'Tampilan',
+    title: 'Ruang Sidang 2.5D Amphitheater, Voting Skip & Animasi DO di Sidang Dosen Killer',
+    commit: 'latest',
+    summary: 'Merombak tampilan aktif Sidang Dosen Killer menjadi panggung Ruang Sidang 2.5D Amphitheater dengan pion polos ala Monopoli, panel sidang terintegrasi (siang/malam), sistem Lewati Voting (Skip) dan Rekap Suara ala Among Us, serta animasi karakter keluar melalui pintu KELUAR saat terkena DO.',
+    changes: [
+      'Menghadirkan panggung Ruang Sidang 2.5D Amphitheater lengkap dengan papan tulis, podium palu sidang, jendela suasana siang/malam, pion polos 3D berwarna, serta mode sorotan otomatis 12 bangku untuk kelas besar hingga 100 peserta.',
+      'Menambahkan sistem Lewati Voting (Skip), konfirmasi pilihan 2 langkah, indikator Sudah Pilih saat pemungutan suara berlangsung, serta Rekap Suara Sidang terbuka di fase Eksekusi yang memperlihatkan siapa memilih siapa tanpa migrasi tabel Supabase.',
+      'Menambahkan animasi karakter terkena DO berjalan menyusuri lorong kelas keluar melalui pintu KELUAR yang terbuka disertai efek suara Web Audio dan tombol Senyap.'
+    ],
+    docs: {
+      files: [
+        'src/lib/dosenKillerLogic.js',
+        'src/lib/dosenKillerSfx.js',
+        'src/components/DosenKillerStage25D.jsx',
+        'src/components/DosenKillerSidangRail.jsx',
+        'src/components/DosenKillerGame.jsx',
+        'src/styles/global.css',
+        'tests/dosenKiller.test.mjs'
+      ],
+      notes: 'Menggunakan nilai __SKIP__ pada kolom target_voting yang sudah ada dan mempertahankan target_voting selama fase EKSEKUSI agar seluruh peserta melihat rekap suara secara real-time tanpa migrasi skema Supabase.'
+    }
+  },
+  {
     id: 'upd-053',
     date: '29 November 2026',
     version: 'v2.10.1',

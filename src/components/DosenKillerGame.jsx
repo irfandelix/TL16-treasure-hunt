@@ -1,12 +1,10 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { isAdminSession } from '../lib/adminAuth';
 import { useRoomConnection, pickActiveCoordinator, shouldBotControlPlayer } from '../lib/useRoomConnection';
 
-import LayarMalam from './LayarMalam';
-import LayarDiskusi from './LayarDiskusi';
-import LayarVoting from './LayarVoting';
-import LayarEksekusi from './LayarEksekusi';
+import DosenKillerStage25D from './DosenKillerStage25D';
+import DosenKillerSidangRail from './DosenKillerSidangRail';
 import StoryShareButton from './StoryShareButton';
 import InviteLinkButton from './InviteLinkButton';
 import RoomStatusScreen from './RoomStatusScreen';
@@ -14,6 +12,22 @@ import SoloGamePrepScreen from './SoloGamePrepScreen';
 import { getLocalAvatarConfig } from '../lib/avatarHelper';
 import { checkShouldSkipRoomScoring } from '../lib/earlyAccess';
 import { cleanupFinishedRooms, isFinishedRoomExpired } from '../lib/roomCleanup';
+import {
+  SKIP_VOTE_VALUE,
+  getRoleMeta,
+  computeVoteTally,
+  selectStageSeats,
+  findAnnouncedVictimNim
+} from '../lib/dosenKillerLogic';
+import {
+  isDosenKillerMuted,
+  setDosenKillerMuted,
+  playGavelKnock,
+  playStampThud,
+  playNightBell,
+  playMorningChime,
+  playVoteLock
+} from '../lib/dosenKillerSfx';
 
 const DOSEN_KILLER_ROLES = [
   {
@@ -78,24 +92,30 @@ export default function DosenKillerGame({ onBack, initialRoomCode = '' }) {
   const [showAdminWarning, setShowAdminWarning] = useState(false);
   const [copySuccess, setCopySuccess] = useState(false);
 
-  const [faseGame, setFaseGame] = useState('LOBBY'); 
-  const [pemain, setPemain] = useState([]); 
-  const [sisaWaktuUI, setSisaWaktuUI] = useState(0); 
-  
+  const [faseGame, setFaseGame] = useState('LOBBY');
+  const [ronde, setRonde] = useState(1);
+  const [pesanPengumuman, setPesanPengumuman] = useState('');
+  const [pemain, setPemain] = useState([]);
+  const [sisaWaktuUI, setSisaWaktuUI] = useState(0);
+
   const [peranKu, setPeranKu] = useState(null);
   const [isHidup, setIsHidup] = useState(true);
-  const [intelSuspects, setIntelSuspects] = useState([]); 
+  const [intelSuspects, setIntelSuspects] = useState([]);
 
   const [dkChat, setDkChat] = useState([]);
-  const [chatInput, setChatInput] = useState('');
-  const [isDkChatCollapsed, setIsDkChatCollapsed] = useState(false);
-  const [isIntelCollapsed, setIsIntelCollapsed] = useState(false);
   const [lobbyError, setLobbyError] = useState('');
-  const chatEndRef = useRef(null);
+  const [showRoleModal, setShowRoleModal] = useState(false);
+  const [muted, setMuted] = useState(() => isDosenKillerMuted());
+  const [pendingVote, setPendingVote] = useState('');
+  const [optimisticNightTarget, setOptimisticNightTarget] = useState('');
+  const [optimisticVote, setOptimisticVote] = useState('');
+  const [doAnimKey, setDoAnimKey] = useState(0);
+  const [recentSpeakers, setRecentSpeakers] = useState([]);
 
+  const dkChatChannelRef = useRef(null);
   const dbStateRef = useRef(null);
   const pemainRef = useRef([]);
-  const isProcessingRef = useRef(false); 
+  const isProcessingRef = useRef(false);
 
   const currentUser = {
     nim: localStorage.getItem('user_nim'),
@@ -108,19 +128,31 @@ export default function DosenKillerGame({ onBack, initialRoomCode = '' }) {
   }, [pemain]);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [dkChat]);
+    setPendingVote('');
+    setOptimisticNightTarget('');
+    setOptimisticVote('');
+    if (faseGame === 'LOBBY') {
+      setRecentSpeakers([]);
+    }
+  }, [faseGame, ronde, roomCode]);
 
   useEffect(() => {
-    if (!showAdminWarning) return;
+    if (faseGame === 'MALAM') playNightBell();
+    else if (faseGame === 'PAGI') playMorningChime();
+    else if (faseGame === 'EKSEKUSI') playGavelKnock();
+  }, [faseGame]);
+
+  useEffect(() => {
+    if (!showAdminWarning && !showRoleModal) return;
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         setShowAdminWarning(false);
+        setShowRoleModal(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showAdminWarning]);
+  }, [showAdminWarning, showRoleModal]);
 
   useEffect(() => {
     cleanupFinishedRooms('dosenkiller');
@@ -152,6 +184,8 @@ export default function DosenKillerGame({ onBack, initialRoomCode = '' }) {
       .single();
     if (stateData) {
       setFaseGame(stateData.fase_game);
+      setRonde(stateData.ronde || 1);
+      setPesanPengumuman(stateData.pesan_pengumuman || '');
       dbStateRef.current = stateData;
     } else {
       if (currentUser.nim) localStorage.removeItem(`dk_room_${currentUser.nim}`);
@@ -226,6 +260,8 @@ export default function DosenKillerGame({ onBack, initialRoomCode = '' }) {
     const stateSub = supabase.channel(`state:${roomCode}`)
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'dosen_killer_state', filter: `room_code=eq.${roomCode}` }, (payload) => {
         setFaseGame(payload.new.fase_game);
+        setRonde(payload.new.ronde || 1);
+        setPesanPengumuman(payload.new.pesan_pengumuman || '');
         dbStateRef.current = payload.new;
       }).subscribe();
 
@@ -248,29 +284,32 @@ export default function DosenKillerGame({ onBack, initialRoomCode = '' }) {
           setDkChat(prev => [...prev, payload.payload]);
         })
         .subscribe();
+      dkChatChannelRef.current = chatSub;
     } else {
-      setDkChat([]); 
+      dkChatChannelRef.current = null;
+      setDkChat([]);
     }
 
     return () => {
+      dkChatChannelRef.current = null;
       if (chatSub) supabase.removeChannel(chatSub);
     };
   }, [faseGame, peranKu, isHidup, roomCode]);
 
-  const kirimPesanDK = async (e) => {
-    e.preventDefault();
-    if (!chatInput.trim()) return;
-    
-    const msg = { 
-      sender: currentUser.nama, 
-      text: chatInput, 
-      time: new Date().toLocaleTimeString('id-ID', {hour: '2-digit', minute:'2-digit'}) 
+  const kirimPesanDK = async (text) => {
+    const clean = String(text || '').trim();
+    const chan = dkChatChannelRef.current;
+    if (!clean || !chan) return;
+
+    const msg = {
+      sender: currentUser.nama,
+      text: clean,
+      time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
     };
-    
+
     setDkChat(prev => [...prev, msg]);
-    setChatInput('');
-    
-    await supabase.channel(`dk-chat-${roomCode}`).send({
+
+    await chan.send({
       type: 'broadcast',
       event: 'dk_message',
       payload: msg
@@ -292,7 +331,7 @@ export default function DosenKillerGame({ onBack, initialRoomCode = '' }) {
       }
     }
     
-    if (faseGame === 'MALAM' || faseGame === 'SELESAI') {
+    if (faseGame === 'LOBBY' || faseGame === 'MALAM' || faseGame === 'SELESAI') {
       setIntelSuspects([]); 
     }
   }, [faseGame, peranKu, pemain, isHidup, intelSuspects.length]);
@@ -310,11 +349,12 @@ export default function DosenKillerGame({ onBack, initialRoomCode = '' }) {
       const endTime = new Date(state.waktu_berakhir).getTime();
       const timeLeft = endTime - now;
 
-      const mhsHidup = players.filter(p => p.is_hidup);
-      const mhsSiapSkip = players.filter(p => p.is_hidup && p.siap_skip).length;
-      const bypassDiskusi = (state.fase_game === 'DISKUSI' && mhsSiapSkip > Math.floor(mhsHidup.length / 2));
+      const mhsHidup = players.filter(p => p.is_hidup && p.peran !== 'PENONTON');
+      const mhsSiapSkip = mhsHidup.filter(p => p.siap_skip).length;
+      const bypassDiskusi = (state.fase_game === 'DISKUSI' && mhsHidup.length > 0 && mhsSiapSkip > Math.floor(mhsHidup.length / 2));
+      const bypassVoting = (state.fase_game === 'VOTING' && mhsHidup.length > 0 && mhsHidup.every(p => Boolean(p.target_voting)));
 
-      if (timeLeft <= 0 || bypassDiskusi) {
+      if (timeLeft <= 0 || bypassDiskusi || bypassVoting) {
         isProcessingRef.current = true; 
         const currentFase = state.fase_game;
         let nextFase = 'LOBBY';
@@ -357,9 +397,15 @@ export default function DosenKillerGame({ onBack, initialRoomCode = '' }) {
           return null;
         };
 
+        let nextRonde = state.ronde || 1;
+        let shouldClearVotesAfterTransition = false;
+
         if (currentFase === 'MALAM') {
+          const { data: latestNightRows } = await supabase.from('mahasiswa_roles').select('*').eq('room_code', roomCode);
+          const nightPlayers = latestNightRows || players;
+
           let votesDosen = {}; let votesAhli = {};
-          players.forEach(p => {
+          nightPlayers.forEach(p => {
             if (p.is_hidup && p.target_malam) {
               if (p.peran === 'DOSEN_KILLER') votesDosen[p.target_malam] = (votesDosen[p.target_malam] || 0) + 1;
               if (p.peran === 'AHLI') votesAhli[p.target_malam] = (votesAhli[p.target_malam] || 0) + 1;
@@ -373,7 +419,7 @@ export default function DosenKillerGame({ onBack, initialRoomCode = '' }) {
 
           pesanBaru = "Malam yang damai. Tidak ada mahasiswa yang terkena DO semalam.";
           if (korbanNim) {
-            const korbanData = players.find(p => p.nim === korbanNim);
+            const korbanData = nightPlayers.find(p => p.nim === korbanNim);
 
             if (votesAhli[korbanNim]) {
               pesanBaru = "Seseorang hampir terkena DO, tetapi nilainya berhasil diselamatkan oleh Mahasiswa Ahli!";
@@ -399,53 +445,55 @@ export default function DosenKillerGame({ onBack, initialRoomCode = '' }) {
           nextFase = 'DISKUSI'; durasiNext = 60 + (players.length * 2); 
         }
         else if (currentFase === 'DISKUSI') {
+          await supabase.from('mahasiswa_roles').update({ target_voting: null, siap_skip: false }).eq('room_code', roomCode);
           nextFase = 'VOTING'; durasiNext = 20;
         }
         else if (currentFase === 'VOTING') {
-          let votesVoting = {};
-          players.forEach(p => {
-            if (p.is_hidup && p.target_voting) {
-              votesVoting[p.target_voting] = (votesVoting[p.target_voting] || 0) + 1;
-            }
-          });
+          const { data: latestVoteRows } = await supabase.from('mahasiswa_roles').select('*').eq('room_code', roomCode);
+          const voteSnapshot = latestVoteRows || players;
+          // Count all participants with a recorded vote this round (handles retry if victim was already flipped).
+          const tallyResult = computeVoteTally(voteSnapshot);
 
-          let korbanNim = null; let maxVote = 0; let isTie = false;
-          for (const nim in votesVoting) {
-            if (votesVoting[nim] > maxVote) {
-              maxVote = votesVoting[nim]; korbanNim = nim; isTie = false;
-            } else if (votesVoting[nim] === maxVote) {
-              isTie = true;
-            }
+          if (tallyResult.outcome === 'EJECT' && tallyResult.ejected) {
+            const korbanData = tallyResult.ejected;
+            await supabase.from('mahasiswa_roles').update({ is_hidup: false }).eq('room_code', roomCode).eq('nim', korbanData.nim);
+            pesanBaru = `Berdasarkan hasil sidang angkatan, ${korbanData.nama} dikeluarkan. Ternyata perannya adalah ${getRoleMeta(korbanData.peran).name}.`;
+          } else if (tallyResult.outcome === 'SKIP') {
+            pesanBaru = 'Mayoritas suara memilih Lewati Voting (Skip). Tidak ada yang dikeluarkan siang ini.';
+          } else if (tallyResult.outcome === 'TIE') {
+            pesanBaru = 'Hasil pemungutan suara seri. Tidak ada yang dikeluarkan siang ini.';
+          } else {
+            pesanBaru = 'Tidak ada suara masuk. Tidak ada yang dikeluarkan siang ini.';
           }
-
-          pesanBaru = "Hasil pemungutan suara seri atau kosong. Tidak ada yang dikeluarkan siang ini.";
-          if (korbanNim && !isTie) {
-            const korbanData = players.find(p => p.nim === korbanNim);
-            await supabase.from('mahasiswa_roles').update({ is_hidup: false }).eq('room_code', roomCode).eq('nim', korbanNim);
-            pesanBaru = `Berdasarkan hasil sidang angkatan, ${korbanData?.nama} dikeluarkan. Ternyata perannya adalah ${korbanData?.peran === 'DOSEN_KILLER' ? 'seorang Dosen Killer' : 'Mahasiswa Biasa'}.`;
-          }
-          await supabase.from('mahasiswa_roles').update({ target_voting: null, siap_skip: false }).eq('room_code', roomCode);
-          nextFase = 'EKSEKUSI'; durasiNext = 7;
+          // Retain target_voting during EKSEKUSI so every client renders the live Among Us tally board.
+          nextFase = 'EKSEKUSI'; durasiNext = 10;
         }
         else if (currentFase === 'EKSEKUSI') {
           const { data: freshPlayers } = await supabase.from('mahasiswa_roles').select('*').eq('room_code', roomCode);
           const winText = await checkOutcome(freshPlayers);
+          shouldClearVotesAfterTransition = true;
           if (winText) {
             nextFase = 'SELESAI'; durasiNext = 0;
             pesanBaru = winText;
           } else {
             nextFase = 'MALAM'; durasiNext = 30;
-            pesanBaru = "";
-            await supabase.from('dosen_killer_state').update({ ronde: state.ronde + 1 }).eq('room_code', roomCode);
+            nextRonde = (state.ronde || 1) + 1;
+            pesanBaru = '';
           }
         }
 
         const nextEndTime = new Date(Date.now() + durasiNext * 1000).toISOString();
-        await supabase.from('dosen_killer_state').update({
+        const nextAnnouncement = nextFase === 'MALAM' ? '' : (pesanBaru || state.pesan_pengumuman);
+        const { error: stateUpdateError } = await supabase.from('dosen_killer_state').update({
           fase_game: nextFase,
+          ronde: nextRonde,
           waktu_berakhir: nextEndTime,
-          pesan_pengumuman: pesanBaru || state.pesan_pengumuman
+          pesan_pengumuman: nextAnnouncement
         }).eq('room_code', roomCode).eq('fase_game', currentFase);
+
+        if (!stateUpdateError && shouldClearVotesAfterTransition) {
+          await supabase.from('mahasiswa_roles').update({ target_voting: null, siap_skip: false }).eq('room_code', roomCode);
+        }
 
         setTimeout(() => { isProcessingRef.current = false; }, 2000);
       }
@@ -491,10 +539,10 @@ export default function DosenKillerGame({ onBack, initialRoomCode = '' }) {
           const candidates = alivePlayers.filter((t) => t.nim !== actor.nim);
           const pool = candidates.length > 0 ? candidates : alivePlayers;
           const picked = pool[Math.floor(Math.random() * pool.length)];
-          if (!picked) return Promise.resolve();
+          const voteChoice = Math.random() < 0.25 || !picked ? SKIP_VOTE_VALUE : picked.nim;
           return supabase
             .from('mahasiswa_roles')
-            .update({ target_voting: picked.nim })
+            .update({ target_voting: voteChoice })
             .match({ room_code: roomCode, nim: actor.nim })
             .is('target_voting', null);
         })
@@ -506,15 +554,16 @@ export default function DosenKillerGame({ onBack, initialRoomCode = '' }) {
 
   useEffect(() => {
     if (!isInRoom || !roomCode || faseGame === 'LOBBY' || faseGame === 'SELESAI') return;
-    const uiTimer = setInterval(() => {
-       const state = dbStateRef.current;
-       if (state && state.waktu_berakhir) {
-           const now = new Date().getTime();
-           const end = new Date(state.waktu_berakhir).getTime();
-           const sec = Math.max(0, Math.ceil((end - now) / 1000));
-           setSisaWaktuUI(sec);
-       }
-    }, 1000);
+    const syncRemaining = () => {
+      const state = dbStateRef.current;
+      if (state && state.waktu_berakhir) {
+        const now = new Date().getTime();
+        const end = new Date(state.waktu_berakhir).getTime();
+        setSisaWaktuUI(Math.max(0, Math.ceil((end - now) / 1000)));
+      }
+    };
+    syncRemaining();
+    const uiTimer = setInterval(syncRemaining, 1000);
     return () => clearInterval(uiTimer);
   }, [isInRoom, roomCode, faseGame]);
 
@@ -624,6 +673,133 @@ export default function DosenKillerGame({ onBack, initialRoomCode = '' }) {
       fase_game: 'MALAM', ronde: 1, waktu_berakhir: waktuSelesaiMalam, pesan_pengumuman: pengumumanAwal
     }).eq('room_code', roomCode);
   };
+
+  const myPlayer = useMemo(
+    () => pemain.find((p) => p.nim === currentUser.nim) || null,
+    [pemain, currentUser.nim]
+  );
+
+  const selectedNightTarget = optimisticNightTarget || myPlayer?.target_malam || '';
+  const lockedVote = optimisticVote || myPlayer?.target_voting || '';
+
+  const tally = useMemo(
+    () => (faseGame === 'EKSEKUSI' ? computeVoteTally(pemain) : null),
+    [faseGame, pemain]
+  );
+
+  const voteCountsMap = useMemo(() => {
+    if (!tally) return {};
+    const counts = {};
+    tally.entries.forEach((entry) => {
+      counts[entry.target.nim] = entry.voters.length;
+    });
+    return counts;
+  }, [tally]);
+
+  const activeVictimNim = useMemo(() => {
+    if (faseGame === 'EKSEKUSI') {
+      const announced = findAnnouncedVictimNim(pesanPengumuman, pemain);
+      if (announced) return announced;
+      if (pesanPengumuman && !pesanPengumuman.includes('dikeluarkan.')) return null;
+      return tally?.outcome === 'EJECT' ? tally.ejected?.nim || null : null;
+    }
+    if (faseGame === 'PAGI') {
+      return findAnnouncedVictimNim(pesanPengumuman, pemain);
+    }
+    return null;
+  }, [faseGame, tally, pesanPengumuman, pemain]);
+
+  const seatPlayers = useMemo(
+    () =>
+      selectStageSeats(pemain, {
+        myNim: currentUser.nim,
+        victimNim: activeVictimNim || '',
+        recentSpeakerNims: recentSpeakers,
+        maxSeats: 12
+      }),
+    [pemain, currentUser.nim, activeVictimNim, recentSpeakers]
+  );
+
+  useEffect(() => {
+    if ((faseGame === 'EKSEKUSI' || faseGame === 'PAGI') && activeVictimNim) {
+      const stampTimer = setTimeout(() => playStampThud(), 620);
+      return () => clearTimeout(stampTimer);
+    }
+  }, [faseGame, activeVictimNim, doAnimKey]);
+
+  const handleToggleMute = useCallback(() => {
+    setMuted((prev) => {
+      const next = !prev;
+      setDosenKillerMuted(next);
+      return next;
+    });
+  }, []);
+
+  const handlePickNightTarget = useCallback(
+    async (targetNim) => {
+      if (faseGame !== 'MALAM' || !isHidup || !roomCode || !targetNim || targetNim === currentUser.nim) return;
+      if (peranKu !== 'DOSEN_KILLER' && peranKu !== 'AHLI') return;
+      setOptimisticNightTarget(targetNim);
+      playVoteLock();
+      const { error } = await supabase
+        .from('mahasiswa_roles')
+        .update({ target_malam: targetNim })
+        .eq('room_code', roomCode)
+        .eq('nim', currentUser.nim);
+      if (error) setOptimisticNightTarget('');
+    },
+    [faseGame, isHidup, roomCode, currentUser.nim, peranKu]
+  );
+
+  const handleConfirmVote = useCallback(
+    async (targetValue) => {
+      if (faseGame !== 'VOTING' || !isHidup || !roomCode || lockedVote || !targetValue) return;
+      if (targetValue === currentUser.nim) return;
+      setOptimisticVote(targetValue);
+      setPendingVote('');
+      playVoteLock();
+      const { error } = await supabase
+        .from('mahasiswa_roles')
+        .update({ target_voting: targetValue })
+        .eq('room_code', roomCode)
+        .eq('nim', currentUser.nim)
+        .is('target_voting', null);
+      if (error) setOptimisticVote('');
+    },
+    [faseGame, isHidup, roomCode, currentUser.nim, lockedVote]
+  );
+
+  const handleToggleSiapSkip = useCallback(async () => {
+    if (!isHidup || !roomCode) return;
+    const nextReady = !Boolean(myPlayer?.siap_skip);
+    await supabase
+      .from('mahasiswa_roles')
+      .update({ siap_skip: nextReady })
+      .eq('room_code', roomCode)
+      .eq('nim', currentUser.nim);
+  }, [isHidup, roomCode, currentUser.nim, myPlayer?.siap_skip]);
+
+  const handleSelectDesk = useCallback(
+    (nim) => {
+      if (!isHidup || !nim || nim === currentUser.nim) return;
+      if (faseGame === 'MALAM' && (peranKu === 'DOSEN_KILLER' || peranKu === 'AHLI')) {
+        handlePickNightTarget(nim);
+      } else if (faseGame === 'VOTING' && !lockedVote) {
+        setPendingVote(nim);
+      }
+    },
+    [isHidup, currentUser.nim, faseGame, peranKu, lockedVote, handlePickNightTarget]
+  );
+
+  const handleRecentSpeaker = useCallback((speakerNim) => {
+    if (!speakerNim) return;
+    setRecentSpeakers((prev) => [speakerNim, ...prev.filter((n) => n !== speakerNim)].slice(0, 6));
+  }, []);
+
+  const handleReplayDo = useCallback(() => {
+    setDoAnimKey((k) => k + 1);
+    playGavelKnock();
+  }, []);
 
   if (roomIssue) {
     return (
@@ -982,14 +1158,7 @@ export default function DosenKillerGame({ onBack, initialRoomCode = '' }) {
     );
   }
 
-  const GlobalTimer = () => (
-    <div className="fixed top-4 right-4 z-[5000] bg-[#FAF6EE] border border-amber-400/50 text-amber-700 font-bold px-4 py-2 rounded-xl shadow-md font-mono flex items-center gap-2">
-      <span>Sisa Waktu:</span>
-      <span className="w-8 text-right">{sisaWaktuUI}d</span>
-    </div>
-  );
-
-  const pesanLayar = dbStateRef.current?.pesan_pengumuman || '';
+  const pesanLayar = pesanPengumuman || dbStateRef.current?.pesan_pengumuman || '';
 
   if (faseGame === 'SELESAI') {
     const isMenang = pesanLayar.includes('MAHASISWA MENANG');
@@ -1067,109 +1236,111 @@ export default function DosenKillerGame({ onBack, initialRoomCode = '' }) {
     );
   }
 
+  const nonSpectators = pemain.filter((p) => p.peran !== 'PENONTON');
+  const aliveCount = nonSpectators.filter((p) => p.is_hidup).length;
+  const deadCount = nonSpectators.length - aliveCount;
+  const activeStageSelection =
+    faseGame === 'MALAM'
+      ? selectedNightTarget
+      : faseGame === 'VOTING'
+      ? lockedVote || pendingVote
+      : '';
+  const roleMeta = getRoleMeta(peranKu);
+
   return (
-    <>
-      <GlobalTimer />
-      
-      {faseGame === 'MALAM' && peranKu === 'DOSEN_KILLER' && isHidup && (
-        <div className="fixed bottom-4 left-4 w-72 md:w-80 bg-white border border-rose-500/60 rounded-2xl shadow-xl z-[9999] flex flex-col overflow-hidden">
-          <div className="bg-[#FAF6EE] px-3 py-2 border-b border-[#DED6C6] flex justify-between items-center gap-2">
-            <span className="text-rose-700 font-bold text-xs font-mono">
-              Diskusi Khusus Dosen Killer
-            </span>
-            <button
-              type="button"
-              onClick={() => setIsDkChatCollapsed(prev => !prev)}
-              className="min-h-[36px] px-2.5 py-1 rounded-lg bg-white hover:bg-[#F3EDE0] text-stone-800 text-xs font-mono border border-[#DED6C6]"
-            >
-              {isDkChatCollapsed ? 'Buka' : 'Tutup'}
-            </button>
-          </div>
-          {!isDkChatCollapsed && (
-            <>
-              <div className="h-44 p-3 overflow-y-auto flex flex-col gap-3 bg-[#FAF6EE]">
-                {dkChat.length === 0 && (
-                  <p className="text-center text-xs text-stone-600 font-mono my-auto">
-                    Diskusikan target malam ini bersama rekan Dosen Killer...
-                  </p>
-                )}
-                {dkChat.map((c, i) => (
-                  <div key={i} className={`flex flex-col max-w-[85%] ${c.sender === currentUser.nama ? 'self-end items-end' : 'self-start items-start'}`}>
-                    <span className="text-rose-700 font-bold text-[10px] mb-0.5">{c.sender}</span>
-                    <div className={`px-3 py-1.5 rounded-xl text-xs ${c.sender === currentUser.nama ? 'bg-rose-700 text-white' : 'bg-white border border-[#DED6C6] text-stone-800'}`}>
-                      {c.text}
-                    </div>
-                  </div>
-                ))}
-                <div ref={chatEndRef} />
-              </div>
-              <form onSubmit={kirimPesanDK} className="p-2 bg-white border-t border-[#DED6C6] flex gap-2">
-                <label htmlFor="dk-secret-chat-input" className="sr-only">
-                  Pesan Rahasia Dosen Killer
-                </label>
-                <input 
-                  id="dk-secret-chat-input"
-                  type="text" 
-                  value={chatInput} 
-                  onChange={e => setChatInput(e.target.value)} 
-                  className="w-full min-h-[44px] bg-[#FAF6EE] text-stone-900 text-xs px-3 py-2 rounded-lg border border-[#C7BDA8] focus:border-amber-400 placeholder:text-stone-500" 
-                  placeholder="Tulis rencana malam ini..." 
-                />
-                <button
-                  type="submit"
-                  className="min-h-[44px] bg-rose-700 hover:bg-rose-600 text-white px-4 rounded-lg text-xs font-bold transition-colors"
-                >
-                  Kirim
-                </button>
-              </form>
-            </>
-          )}
-        </div>
-      )}
-
-      {peranKu === 'INTEL' && isHidup && intelSuspects.length > 0 && (faseGame === 'DISKUSI' || faseGame === 'VOTING') && (
-        <div className="fixed bottom-4 left-4 right-4 md:left-auto md:right-6 md:w-96 bg-white border-2 border-sky-400 p-4 rounded-2xl shadow-xl z-[4000]">
-          <div className="flex items-center justify-between gap-2 border-b border-[#DED6C6] pb-2 mb-2">
-            <h3 className="text-sky-900 font-bold text-sm">
-              Catatan Penyelidikan Intel
-            </h3>
-            <button
-              type="button"
-              onClick={() => setIsIntelCollapsed(prev => !prev)}
-              className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#FAF6EE] hover:bg-[#F3EDE0] text-stone-800 text-xs font-mono border border-[#DED6C6]"
-            >
-              {isIntelCollapsed ? 'Lihat' : 'Sembunyikan'}
-            </button>
-          </div>
-          {!isIntelCollapsed && (
-            <>
-              <p className="text-stone-800 text-xs mb-3 leading-relaxed">
-                Berdasarkan pengamatan semalam, salah satu dari kandidat berikut adalah Dosen Killer:
-              </p>
-              <div className="flex flex-col gap-2">
-                {intelSuspects.map((s, i) => (
-                  <div key={i} className="bg-[#FAF6EE] border border-sky-500/40 text-stone-900 text-center py-2 rounded-lg text-xs font-bold">
-                    {s.nama}
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-      )}
-
+    <div className="fixed inset-0 z-40 grid grid-cols-1 grid-rows-[42%_58%] lg:grid-rows-1 lg:grid-cols-[minmax(0,1fr)_390px] bg-[#1B3327]">
       {connectionStatus !== 'online' && (
-        <div role="status" className="mb-3 px-4 py-2 rounded-xl bg-amber-100 border border-amber-300 text-amber-950 text-xs font-mono font-bold text-center">
+        <div
+          role="status"
+          className="fixed top-2 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-amber-100 border border-amber-400 text-amber-950 text-xs font-mono font-bold text-center shadow-md max-w-[92vw]"
+        >
           {connectionStatus === 'offline'
             ? 'Koneksi terputus. Sesi kelas akan otomatis tersinkron saat internet kembali.'
             : 'Sedang menyinkronkan ulang status kelas...'}
         </div>
       )}
 
-      {faseGame === 'MALAM' && <LayarMalam peranKu={peranKu} isHidup={isHidup} pemain={pemain} currentUser={{...currentUser, roomCode}} />}
-      {faseGame === 'DISKUSI' && <LayarDiskusi pemain={pemain} isHidup={isHidup} currentUser={{...currentUser, roomCode}} />}
-      {faseGame === 'VOTING' && <LayarVoting pemain={pemain} isHidup={isHidup} currentUser={{...currentUser, roomCode}} />}
-      {(faseGame === 'PAGI' || faseGame === 'EKSEKUSI') && <LayarEksekusi pesanPengumuman={pesanLayar} pemain={pemain} />}
-    </>
+      <DosenKillerStage25D
+        faseGame={faseGame}
+        ronde={ronde}
+        roomCode={roomCode}
+        sisaWaktu={sisaWaktuUI}
+        peranKu={peranKu}
+        isHidup={isHidup}
+        myNim={currentUser.nim}
+        seatPlayers={seatPlayers}
+        totalParticipants={nonSpectators.length}
+        aliveCount={aliveCount}
+        deadCount={deadCount}
+        selectedTargetNim={activeStageSelection}
+        isVoteLocked={Boolean(lockedVote)}
+        voteCountsMap={voteCountsMap}
+        victimNim={activeVictimNim}
+        doAnimKey={doAnimKey}
+        pesanPengumuman={pesanLayar}
+        muted={muted}
+        onToggleMute={handleToggleMute}
+        onOpenRoleModal={() => setShowRoleModal(true)}
+        onSelectDesk={handleSelectDesk}
+      />
+
+      <DosenKillerSidangRail
+        faseGame={faseGame}
+        roomCode={roomCode}
+        pemain={pemain}
+        myNim={currentUser.nim}
+        myName={currentUser.nama}
+        peranKu={peranKu}
+        isHidup={isHidup}
+        intelSuspects={intelSuspects}
+        pesanPengumuman={pesanLayar}
+        tally={tally}
+        victimNim={activeVictimNim}
+        selectedNightTarget={selectedNightTarget}
+        pendingVote={pendingVote}
+        lockedVote={lockedVote}
+        dkChat={dkChat}
+        onSendDkChat={kirimPesanDK}
+        onPickNightTarget={handlePickNightTarget}
+        onSetPendingVote={setPendingVote}
+        onConfirmVote={handleConfirmVote}
+        onToggleSiapSkip={handleToggleSiapSkip}
+        onReplayDo={handleReplayDo}
+        onRecentSpeaker={handleRecentSpeaker}
+      />
+
+      {showRoleModal && (
+        <div
+          className="fixed inset-0 z-50 bg-[#08120D]/75 flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowRoleModal(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dk-role-modal-title"
+            className="w-full max-w-[390px] rounded-2xl bg-[#FFFDF9] border border-[#D6CBB6] p-6 text-center text-[#1C1917] shadow-2xl"
+          >
+            <p className="font-mono text-xs font-bold mb-1.5" style={{ color: roleMeta.accent }}>
+              {roleMeta.team}
+            </p>
+            <h3 id="dk-role-modal-title" className="text-2xl font-bold mb-2.5">
+              {roleMeta.name}
+            </h3>
+            <p className="text-[13px] text-[#57534E] leading-relaxed mb-5">
+              {roleMeta.desc}
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowRoleModal(false)}
+              className="w-full min-h-[46px] rounded-[10px] bg-[#14532D] hover:bg-[#166534] text-[#FFFDF9] text-sm font-bold transition-colors"
+            >
+              Tutup Kartu Peran
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

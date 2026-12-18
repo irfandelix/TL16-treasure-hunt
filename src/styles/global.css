@@ -1059,6 +1059,63 @@
   animation: athIsoDieSpin 110ms linear infinite;
 }
 
+@keyframes dkGavelStrike {
+  0% { transform: rotate(18deg); }
+  32% { transform: rotate(22deg); }
+  52% { transform: rotate(-10deg); }
+  72% { transform: rotate(2deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes dkAisleWalkPath {
+  0% { transform: translate(var(--dk-sx), var(--dk-sy)) scale(1); }
+  16% { transform: translate(var(--dk-sx), var(--dk-ay)) scale(0.98); }
+  78% { transform: translate(var(--dk-dx), var(--dk-ay)) scale(0.96); }
+  90% { transform: translate(var(--dk-dx), var(--dk-dy)) scale(0.95); }
+  100% { transform: translate(var(--dk-exitx), var(--dk-dy)) scale(0.94); }
+}
+
+@keyframes dkWalkStrideBob {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  25% { transform: translateY(-5px) rotate(-3deg); }
+  50% { transform: translateY(0px) rotate(0deg); }
+  75% { transform: translateY(-5px) rotate(3deg); }
+}
+
+@keyframes dkDoPaperSeal {
+  0%, 36% { transform: translate(0px, -14px) scale(1.25) rotate(-6deg); opacity: 0; }
+  58% { transform: translate(0px, -14px) scale(0.98) rotate(-4deg); opacity: 1; }
+  100% { transform: translate(0px, -14px) scale(1) rotate(-4deg); opacity: 1; }
+}
+
+@keyframes dkDoorSlideOpen {
+  0%, 12% { transform: translateX(0px); }
+  26%, 84% { transform: translateX(-34px); }
+  100% { transform: translateX(0px); }
+}
+
+@keyframes dkVoterPop {
+  0% { transform: scale(0.78); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes dkStampImpact {
+  0% { transform: scale(1.55) rotate(-8deg); opacity: 0; }
+  70% { transform: scale(0.96) rotate(-2deg); opacity: 1; }
+  100% { transform: scale(1) rotate(-3deg); opacity: 1; }
+}
+
+.dk-gavel { transform-origin: -20px -6px; animation: dkGavelStrike 560ms cubic-bezier(0.22, 1, 0.36, 1) 1 forwards; }
+.dk-aisle-walker { animation: dkAisleWalkPath 2150ms cubic-bezier(0.32, 0.04, 0.25, 1) 360ms 1 both; }
+.dk-walker-body { animation: dkWalkStrideBob 360ms cubic-bezier(0.22, 1, 0.36, 1) 360ms 6; }
+.dk-do-seal { animation: dkDoPaperSeal 780ms cubic-bezier(0.22, 1, 0.36, 1) 340ms 1 both; }
+.dk-door-open { animation: dkDoorSlideOpen 2850ms cubic-bezier(0.22, 1, 0.36, 1) 200ms 1; }
+.dk-voter-chip { animation: dkVoterPop 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.dk-rubber-stamp { animation: dkStampImpact 280ms cubic-bezier(0.22, 1, 0.36, 1) 1 both; }
+.dk-iso-seat:not(.dk-is-dead):hover .dk-desk-top,
+.dk-iso-seat:not(.dk-is-dead):focus-visible .dk-desk-top { stroke: #D97706; stroke-width: 2.4; }
+.dk-iso-seat:focus-visible { outline: none; }
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -1153,8 +1210,22 @@
   .ath-iso-tag-float,
   .ath-iso-callout-in,
   .ath-iso-emote-float,
-  .ath-iso-die-spin {
+  .ath-iso-die-spin,
+  .dk-gavel,
+  .dk-aisle-walker,
+  .dk-walker-body,
+  .dk-do-seal,
+  .dk-door-open,
+  .dk-voter-chip,
+  .dk-rubber-stamp {
     animation: none !important;
+  }
+  .dk-aisle-walker {
+    display: none;
+  }
+  .dk-do-seal {
+    transform: translate(0px, -14px) rotate(-4deg);
+    opacity: 1;
   }
   .mono-pawn-wrap,
   .mono-pawn-wrap-swoop,

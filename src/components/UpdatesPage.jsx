@@ -17,7 +17,7 @@ const SECRET_MODE_RULES = [
     key: 'werewolf',
     widthClass: 'w-24',
     pattern:
-      'public/games/dosen-killer\\.webp|Sidang Dosen Killer|Dosen Killer|DosenKillerGame(?:\\.jsx)?|DosenKiller|LayarDiskusi(?:\\.jsx)?|LayarMalam(?:\\.jsx)?|LayarVoting(?:\\.jsx)?|LayarEksekusi(?:\\.jsx)?|dk_room_\\{nim\\}|skor_werewolf|\\bwerewolf\\b|fase malam|kebocoran chat|petunjuk Intel|catatan Intel|kekebalan Uptodate|IconClass|remedial',
+      'public/games/dosen-killer\\.webp|Sidang Dosen Killer|Dosen Killer|DosenKillerGame(?:\\.jsx)?|DosenKillerStage25D(?:\\.jsx)?|DosenKillerSidangRail(?:\\.jsx)?|dosenKillerLogic\\.js|dosenKillerSfx\\.js|tests/dosenKiller\\.test\\.mjs|DosenKiller|LayarDiskusi(?:\\.jsx)?|LayarMalam(?:\\.jsx)?|LayarVoting(?:\\.jsx)?|LayarEksekusi(?:\\.jsx)?|Ruang Sidang 2\\.5D|Lewati Voting|Rekap Suara Sidang|Animasi DO|target_voting|__SKIP__|fase EKSEKUSI|dk_room_\\{nim\\}|skor_werewolf|\\bwerewolf\\b|fase malam|kebocoran chat|petunjuk Intel|catatan Intel|kekebalan Uptodate|IconClass|remedial',
   },
   {
     key: 'uno',
