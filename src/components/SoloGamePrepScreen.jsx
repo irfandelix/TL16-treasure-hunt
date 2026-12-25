@@ -9,6 +9,7 @@ export default function SoloGamePrepScreen({
   subtitle,
   artworkSrc,
   artworkAlt,
+  artworkClassName = '',
   stats = [],
   steps = [],
   scoringTiers = [],
@@ -33,7 +34,10 @@ export default function SoloGamePrepScreen({
               width="220"
               height="220"
               fetchPriority="high"
-              className="w-44 h-44 sm:w-52 sm:h-52 object-contain drop-shadow-[0_12px_18px_rgba(24,24,27,0.12)] select-none"
+              className={
+                artworkClassName ||
+                'w-44 h-44 sm:w-52 sm:h-52 object-contain drop-shadow-[0_12px_18px_rgba(24,24,27,0.12)] select-none'
+              }
             />
           </div>
 

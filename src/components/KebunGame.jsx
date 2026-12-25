@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { supabase } from '../lib/supabaseClient';
+import SoloGamePrepScreen from './SoloGamePrepScreen';
 import {
   BED_POS,
   CROP_SPRITES,
@@ -107,6 +108,7 @@ function downloadShowcasePng(seed, mut, ownerName) {
 }
 
 export default function KebunGame({ user, onBack }) {
+  const [started, setStarted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [garden, setGarden] = useState(null);
   const [friends, setFriends] = useState([]);
@@ -251,7 +253,7 @@ export default function KebunGame({ user, onBack }) {
   }, [applyPan]);
 
   useEffect(() => {
-    if (loading) return;
+    if (!started || loading) return;
     fitCoverFrame();
     const box = stageCenterRef.current;
     const ro = box && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fitCoverFrame) : null;
@@ -261,7 +263,7 @@ export default function KebunGame({ user, onBack }) {
       if (ro) ro.disconnect();
       window.removeEventListener('resize', fitCoverFrame);
     };
-  }, [loading, fitCoverFrame]);
+  }, [started, loading, fitCoverFrame]);
 
   const loadData = useCallback(async () => {
     if (!user?.nim) return;
@@ -727,6 +729,42 @@ export default function KebunGame({ user, onBack }) {
   const handlePointerUp = () => {
     panRef.current.dragging = false;
   };
+
+  if (!started) {
+    return (
+      <div className="min-h-[100dvh] bg-[#F8F6F1] text-zinc-900 p-4 sm:p-6 md:p-8 flex items-center justify-center">
+        <SoloGamePrepScreen
+          title="Kebun Sedulur 16"
+          subtitle="Rawat kebun 3×3 bergaya cat air bersama teman seangkatan Teknik Lingkungan 2016. Picu mutasi langka, jaga dengan Shiba, dan pamerkan hasil panenmu di ScoreBoard."
+          artworkSrc="/games/kebun/farm-bg.webp"
+          artworkAlt="Ilustrasi halaman Kebun Sedulur 16 dengan 9 petak tanah dan anjing Shiba penjaga"
+          artworkClassName="w-full max-w-[260px] h-40 sm:h-44 object-cover rounded-xl border border-[#DED8CA] shadow-[0_10px_20px_rgba(24,24,27,0.14)] select-none"
+          stats={[
+            { value: '3×3', label: 'Petak Kebun' },
+            { value: '60×', label: 'Maks. Mutasi' },
+            { value: '2×', label: 'Bonus Minggu' }
+          ]}
+          steps={[
+            'Beli bibit di Lapak Bibit (makin mahal makin lama panen), tanam di petak kosong, lalu siram untuk mempercepat tumbuh dan memicu mutasi acak.',
+            'Klik langsung Shiba di depan kandang untuk memberi makan (50 Coin, +4 jam Siaga, maks 2×/hari) agar tanaman Legenda & Mythic terkunci dari pencuri.',
+            'Kunjungi kebun teman: klik tanaman tumbuh untuk memberi pupuk (+25 Coin), atau cabut tanaman matang (1×/24 jam, nonaktif 02:00–08:00 WIB) untuk masuk ke Gudang.'
+          ]}
+          scoringTiers={[
+            { condition: 'Mutasi Kristal', points: '10× jual' },
+            { condition: 'Mutasi Emas', points: '15× jual' },
+            { condition: 'Mutasi Legenda', points: '30× jual' },
+            { condition: 'Mutasi Mythic', points: '60× jual' },
+            { condition: 'Mutasi Baru', points: '+300 poin' },
+            { condition: 'Quest Harian', points: 's.d. +300/hr' }
+          ]}
+          scoringNote="Peluang mutasi dasar 10%, +5% jika mood Shiba >= 70%, dan +10% jika diberi pupuk teman (maks 25%). Bonus Hari Minggu menggandakan hasil panen serta hadiah Quest (2×)."
+          startLabel="Mulai Berkebun"
+          onStart={() => setStarted(true)}
+          onBack={onBack}
+        />
+      </div>
+    );
+  }
 
   if (loading || !garden) {
     return (

@@ -170,11 +170,13 @@ export default function GameDashboard() {
   const [isWerewolfUnlocked, setIsWerewolfUnlocked] = useState(false);
   const [isUnoUnlocked, setIsUnoUnlocked] = useState(false);
   const [isAthleteUnlocked, setIsAthleteUnlocked] = useState(false);
+  const [isKebunUnlocked, setIsKebunUnlocked] = useState(false);
   const [publicStages, setPublicStages] = useState({
     monopoli: 'mystery',
     werewolf: 'mystery',
     uno: 'mystery',
-    athlete: 'mystery'
+    athlete: 'mystery',
+    kebun: 'mystery'
   });
   const [gameDates, setGameDates] = useState(null);
   const [earlyAccessConfig, setEarlyAccessConfig] = useState(null);
@@ -715,7 +717,8 @@ export default function GameDashboard() {
         monopoli: data.monopoli_unlock_date,
         werewolf: data.werewolf_unlock_date,
         uno: data.uno_unlock_date,
-        athlete: csCfg.athlete_unlock_date
+        athlete: csCfg.athlete_unlock_date,
+        kebun: csCfg.kebun_unlock_date
       });
       setEarlyAccessConfig(extractEarlyAccessConfig(data));
       setKapsulConfig(extractKapsulConfig(data));
@@ -796,7 +799,8 @@ export default function GameDashboard() {
         monopoli: resolveGameStage(gameDates.monopoli, overrides.monopoli, now),
         werewolf: resolveGameStage(gameDates.werewolf, overrides.werewolf, now),
         uno: resolveGameStage(gameDates.uno, overrides.uno, now),
-        athlete: resolveGameStage(gameDates.athlete, overrides.athlete, now)
+        athlete: resolveGameStage(gameDates.athlete, overrides.athlete, now),
+        kebun: resolveGameStage(gameDates.kebun, overrides.kebun, now)
       };
       setPublicStages(nextStages);
 
@@ -804,6 +808,7 @@ export default function GameDashboard() {
       setIsWerewolfUnlocked(hasPreviewAccess || nextStages.werewolf === 'open');
       setIsUnoUnlocked(hasPreviewAccess || nextStages.uno === 'open');
       setIsAthleteUnlocked(hasPreviewAccess || nextStages.athlete === 'open');
+      setIsKebunUnlocked(hasPreviewAccess || nextStages.kebun === 'open');
       setIsKapsulUnlocked(isKapsulPubliclyOpen(kapsulConfig, now));
     };
 
@@ -919,6 +924,7 @@ export default function GameDashboard() {
   const canOpenWerewolf = hasTestAccess || isWerewolfUnlocked || publicStages.werewolf === 'open';
   const canOpenUno = hasTestAccess || isUnoUnlocked || publicStages.uno === 'open';
   const canOpenAthlete = hasTestAccess || isAthleteUnlocked || publicStages.athlete === 'open';
+  const canOpenKebun = hasTestAccess || isKebunUnlocked || publicStages.kebun === 'open';
   const canOpenWheel = hasTestAccess || wheelUnlocked || isPubliclyReleased(targetDate);
 
   const renderAccessDenied = (releaseDateValue = null, featureName = 'Agenda Kejutan TL 2016') => (
@@ -945,7 +951,7 @@ export default function GameDashboard() {
     );
   }
 
-  const isScheduledView = ['kapsul', 'monopoli', 'dosenkiller', 'unobrutal', 'athlete', 'wheel'].includes(activeView);
+  const isScheduledView = ['kapsul', 'monopoli', 'dosenkiller', 'unobrutal', 'athlete', 'kebun', 'wheel'].includes(activeView);
   if (isScheduledView && !gameDates && !user.is_admin) {
     return <LoadingScreen label="Memeriksa jadwal pembukaan..." />;
   }
@@ -953,6 +959,7 @@ export default function GameDashboard() {
   if (activeView === 'map') return renderSubView(TreasureHunt);
   if (activeView === 'face') return renderSubView(FaceGame);
   if (activeView === 'kebun') {
+    if (!canOpenKebun) return renderAccessDenied(gameDates?.kebun, 'Kebun Sedulur 16');
     return (
       <Suspense fallback={<LoadingScreen label="Membuka Kebun Sedulur 16..." />}>
         <KebunGame user={user} onBack={() => navigateToView('dashboard')} />
@@ -1642,7 +1649,9 @@ export default function GameDashboard() {
                       <IconSprout />
                       <h3 className="text-lg font-bold text-zinc-900">Kebun Sedulur 16</h3>
                     </div>
-                    <span className="text-xs font-mono font-semibold text-[#14532D]">3×3 Petak · Mutasi</span>
+                    <span className={`text-xs font-mono font-semibold ${canOpenKebun ? 'text-[#14532D]' : 'text-amber-800'}`}>
+                      {canOpenKebun ? '3×3 Petak · Mutasi' : `Buka ${formatReleaseDateId(gameDates?.kebun)}`}
+                    </span>
                   </div>
                   <p className="text-zinc-600 text-sm leading-relaxed max-w-2xl">
                     Tanam bibit, rawat Shiba penjaga (4 jam Siaga), panen mutasi langka (Kristal, Emas, Legenda, Mythic) untuk dipamerkan di ScoreBoard, serta kunjungi kebun teman untuk memberi pupuk atau mencuri hasil panen.
@@ -1651,10 +1660,15 @@ export default function GameDashboard() {
                 <div>
                   <button
                     type="button"
+                    disabled={!canOpenKebun}
                     onClick={() => navigateToView('kebun')}
-                    className="w-full sm:w-auto min-h-[46px] bg-[#14532D] hover:bg-[#166534] py-2.5 px-5 rounded-xl font-bold text-white text-sm transition-colors"
+                    className={`w-full sm:w-auto min-h-[46px] py-2.5 px-5 rounded-xl font-bold text-sm transition-colors ${
+                      canOpenKebun
+                        ? 'bg-[#14532D] hover:bg-[#166534] text-white'
+                        : 'bg-[#E5DFD2] text-zinc-600 cursor-not-allowed'
+                    }`}
                   >
-                    Buka Kebun
+                    {canOpenKebun ? 'Buka Kebun' : 'Segera Dibuka'}
                   </button>
                 </div>
               </article>

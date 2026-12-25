@@ -73,6 +73,7 @@ export default function AdminDashboard({ onBack }) {
   const [werewolfDate, setWerewolfDate] = useState(''); 
   const [unoDate, setUnoDate] = useState('');
   const [athleteDate, setAthleteDate] = useState('');
+  const [kebunDate, setKebunDate] = useState('2027-01-01T00:00');
   const [stageOverrides, setStageOverrides] = useState({ ...DEFAULT_COMING_SOON_CONFIG.overrides });
   const [showScoreboard, setShowScoreboard] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -138,6 +139,7 @@ export default function AdminDashboard({ onBack }) {
 
         const comingSoonCfg = extractComingSoonConfig(data);
         setAthleteDate(toLocalDateTimeInput(comingSoonCfg.athlete_unlock_date));
+        setKebunDate(toLocalDateTimeInput(comingSoonCfg.kebun_unlock_date) || '2027-01-01T00:00');
         setStageOverrides(comingSoonCfg.overrides);
 
         setUnlockDate(toLocalDateTimeInput(data.wheel_unlock_date));
@@ -170,6 +172,7 @@ export default function AdminDashboard({ onBack }) {
 
   const buildCurrentComingSoonPayload = () => ({
     athlete_unlock_date: athleteDate ? new Date(athleteDate).toISOString() : null,
+    kebun_unlock_date: kebunDate ? new Date(kebunDate).toISOString() : null,
     overrides: stageOverrides
   });
 
@@ -329,13 +332,15 @@ export default function AdminDashboard({ onBack }) {
   const handleClearWerewolfDate = () => setWerewolfDate('');
   const handleClearUnoDate = () => setUnoDate('');
   const handleClearAthleteDate = () => setAthleteDate('');
+  const handleResetKebunDefaultDate = () => setKebunDate('2027-01-01T00:00');
 
   const toIsoOrNull = (val) => (val ? new Date(val).toISOString() : null);
   const previewStages = {
     monopoli: resolveGameStage(toIsoOrNull(monopoliDate), stageOverrides.monopoli),
     werewolf: resolveGameStage(toIsoOrNull(werewolfDate), stageOverrides.werewolf),
     uno: resolveGameStage(toIsoOrNull(unoDate), stageOverrides.uno),
-    athlete: resolveGameStage(toIsoOrNull(athleteDate), stageOverrides.athlete)
+    athlete: resolveGameStage(toIsoOrNull(athleteDate), stageOverrides.athlete),
+    kebun: resolveGameStage(toIsoOrNull(kebunDate), stageOverrides.kebun)
   };
 
   const getAutoSchedule = (dateStr) => {
@@ -833,6 +838,39 @@ export default function AdminDashboard({ onBack }) {
                     value={stageOverrides.athlete}
                     effectiveStage={previewStages.athlete}
                     onChange={(mode) => setGameOverride('athlete', mode)}
+                  />
+                </div>
+              </div>
+
+              <div className="bg-[#FAF6EE] p-5 rounded-xl border border-[#DED6C6] md:col-span-2">
+                <label htmlFor="schedule-kebun" className="block text-lg font-bold text-green-900 mb-2">
+                  Jadwal Kebun Sedulur 16
+                </label>
+                <div className="flex flex-col gap-3 mt-2">
+                  <input
+                    id="schedule-kebun"
+                    type="datetime-local"
+                    value={kebunDate}
+                    onChange={(e) => setKebunDate(e.target.value)}
+                    className="w-full min-h-[44px] bg-white border border-[#C7BDA8] rounded-xl p-3 text-stone-900 focus:border-amber-400"
+                  />
+                  <div className="flex justify-between items-center mt-1 gap-2">
+                    <span className="text-xs font-mono text-stone-600">
+                      {kebunDate ? 'Bisa dimajukan atau dimundurkan sesuai kebutuhan panitia' : 'Default: 1 Jan 2027 00:00'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleResetKebunDefaultDate}
+                      className="text-xs font-bold text-stone-700 hover:text-stone-900 px-3 py-2 min-h-[44px] rounded-lg bg-white border border-[#C7BDA8] hover:bg-[#F1ECE0] transition-colors shrink-0"
+                    >
+                      Set 1 Jan 2027
+                    </button>
+                  </div>
+                  <StageOverrideSelector
+                    gameLabel="Kebun Sedulur 16"
+                    value={stageOverrides.kebun || 'auto'}
+                    effectiveStage={previewStages.kebun}
+                    onChange={(mode) => setGameOverride('kebun', mode)}
                   />
                 </div>
               </div>

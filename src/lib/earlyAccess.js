@@ -21,13 +21,17 @@ export const DEFAULT_KAPSUL_CONFIG = {
   unlock_at: null
 };
 
+export const DEFAULT_KEBUN_UNLOCK_DATE = '2027-01-01T00:00:00+07:00';
+
 export const DEFAULT_COMING_SOON_CONFIG = {
   athlete_unlock_date: null,
+  kebun_unlock_date: DEFAULT_KEBUN_UNLOCK_DATE,
   overrides: {
     monopoli: 'auto',
     werewolf: 'auto',
     uno: 'auto',
-    athlete: 'auto'
+    athlete: 'auto',
+    kebun: 'auto'
   }
 };
 
@@ -101,17 +105,20 @@ export function extractComingSoonConfig(settingsRow) {
   if (!raw || typeof raw !== 'object') {
     return {
       athlete_unlock_date: null,
+      kebun_unlock_date: DEFAULT_KEBUN_UNLOCK_DATE,
       overrides: { ...DEFAULT_COMING_SOON_CONFIG.overrides }
     };
   }
   const rawOverrides = raw.overrides && typeof raw.overrides === 'object' ? raw.overrides : {};
   return {
     athlete_unlock_date: normalizeValidIso(raw.athlete_unlock_date),
+    kebun_unlock_date: normalizeValidIso(raw.kebun_unlock_date) || DEFAULT_KEBUN_UNLOCK_DATE,
     overrides: {
       monopoli: normalizeStageOverride(rawOverrides.monopoli),
       werewolf: normalizeStageOverride(rawOverrides.werewolf),
       uno: normalizeStageOverride(rawOverrides.uno),
-      athlete: normalizeStageOverride(rawOverrides.athlete)
+      athlete: normalizeStageOverride(rawOverrides.athlete),
+      kebun: normalizeStageOverride(rawOverrides.kebun)
     }
   };
 }
@@ -160,11 +167,13 @@ export function mergeAppConfigsIntoPatchNotes(existingPatchNotes, { earlyAccess,
     id: COMING_SOON_RECORD_ID,
     __type: COMING_SOON_RECORD_TYPE,
     athlete_unlock_date: normalizeValidIso(resolvedComingSoon?.athlete_unlock_date),
+    kebun_unlock_date: normalizeValidIso(resolvedComingSoon?.kebun_unlock_date) || DEFAULT_KEBUN_UNLOCK_DATE,
     overrides: {
       monopoli: normalizeStageOverride(rawOverrides.monopoli),
       werewolf: normalizeStageOverride(rawOverrides.werewolf),
       uno: normalizeStageOverride(rawOverrides.uno),
-      athlete: normalizeStageOverride(rawOverrides.athlete)
+      athlete: normalizeStageOverride(rawOverrides.athlete),
+      kebun: normalizeStageOverride(rawOverrides.kebun)
     }
   };
 
