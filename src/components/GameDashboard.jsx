@@ -962,7 +962,7 @@ export default function GameDashboard() {
     if (!canOpenKebun) return renderAccessDenied(gameDates?.kebun, 'Kebun Sedulur 16');
     return (
       <Suspense fallback={<LoadingScreen label="Membuka Kebun Sedulur 16..." />}>
-        <KebunGame user={user} onBack={() => navigateToView('dashboard')} />
+        <KebunGame user={user} avatarConfig={avatarConfig} onBack={() => navigateToView('dashboard')} />
       </Suspense>
     );
   }

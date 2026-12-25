@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import SoloGamePrepScreen from './SoloGamePrepScreen';
+import PlayerAvatar from './PlayerAvatar';
 import {
   BED_POS,
   CROP_SPRITES,
@@ -107,7 +108,7 @@ function downloadShowcasePng(seed, mut, ownerName) {
   img.src = CROP_SPRITES[seed.id];
 }
 
-export default function KebunGame({ user, onBack }) {
+export default function KebunGame({ user, avatarConfig = null, onBack }) {
   const [started, setStarted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [garden, setGarden] = useState(null);
@@ -732,36 +733,53 @@ export default function KebunGame({ user, onBack }) {
 
   if (!started) {
     return (
-      <div className="min-h-[100dvh] bg-[#F8F6F1] text-zinc-900 p-4 sm:p-6 md:p-8 flex items-center justify-center">
-        <SoloGamePrepScreen
-          title="Kebun Sedulur 16"
-          subtitle="Rawat kebun 3×3 bergaya cat air bersama teman seangkatan Teknik Lingkungan 2016. Picu mutasi langka, jaga dengan Shiba, dan pamerkan hasil panenmu di ScoreBoard."
-          artworkSrc="/games/kebun/kebun-prep-icon.webp"
-          artworkAlt="Ilustrasi ikon Kebun Sedulur 16 dengan petak kebun, labu, tomat, gembor, koin, dan Shiba penjaga"
-          artworkClassName="w-60 sm:w-72 md:w-full max-w-[290px] h-auto object-contain drop-shadow-[0_12px_18px_rgba(24,24,27,0.12)] select-none"
-          stats={[
-            { value: '3×3', label: 'Petak Kebun' },
-            { value: '60×', label: 'Maks. Mutasi' },
-            { value: '2×', label: 'Bonus Minggu' }
-          ]}
-          steps={[
-            'Beli bibit di Lapak Bibit (makin mahal makin lama panen), tanam di petak kosong, lalu siram untuk mempercepat tumbuh dan memicu mutasi acak.',
-            'Klik langsung Shiba di depan kandang untuk memberi makan (50 Coin, +4 jam Siaga, maks 2×/hari) agar tanaman Legenda & Mythic terkunci dari pencuri.',
-            'Kunjungi kebun teman: klik tanaman tumbuh untuk memberi pupuk (+25 Coin), atau cabut tanaman matang (1×/24 jam, nonaktif 02:00–08:00 WIB) untuk masuk ke Gudang.'
-          ]}
-          scoringTiers={[
-            { condition: 'Mutasi Kristal', points: '10× jual' },
-            { condition: 'Mutasi Emas', points: '15× jual' },
-            { condition: 'Mutasi Legenda', points: '30× jual' },
-            { condition: 'Mutasi Mythic', points: '60× jual' },
-            { condition: 'Mutasi Baru', points: '+300 poin' },
-            { condition: 'Quest Harian', points: 's.d. +300/hr' }
-          ]}
-          scoringNote="Peluang mutasi dasar 10%, +5% jika mood Shiba >= 70%, dan +10% jika diberi pupuk teman (maks 25%). Bonus Hari Minggu menggandakan hasil panen serta hadiah Quest (2×)."
-          startLabel="Mulai Berkebun"
-          onStart={() => setStarted(true)}
-          onBack={onBack}
-        />
+      <div className="min-h-[100dvh] bg-[#F8F6F1] text-zinc-900 p-4 sm:p-6 md:p-8 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        <div className="max-w-5xl mx-auto">
+          <nav aria-label="Navigasi kembali" className="mb-5 sm:mb-6 pb-4 border-b border-[#DED8CA] flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#DED8CA] text-[#14532D] hover:bg-[#EFE9DC] font-bold text-sm transition-colors"
+            >
+              &larr; Kembali ke Beranda Perayaan
+            </button>
+            <div className="hidden sm:flex items-center gap-2.5 bg-[#FFFDF9] border border-[#DED8CA] px-3 py-1.5 rounded-xl">
+              <PlayerAvatar config={avatarConfig} seed={user?.nim} className="w-7 h-7" alt={user?.nama || 'Peserta'} />
+              <span className="text-xs font-bold text-zinc-800">{user?.nama || user?.nim}</span>
+            </div>
+          </nav>
+          <main>
+            <SoloGamePrepScreen
+              title="Kebun Sedulur 16"
+              subtitle="Rawat kebun 3×3 bergaya cat air bersama teman seangkatan Teknik Lingkungan 2016. Picu mutasi langka, jaga dengan Shiba, dan pamerkan hasil panenmu di ScoreBoard."
+              artworkSrc="/games/kebun/kebun-prep-icon.webp"
+              artworkAlt="Ilustrasi ikon Kebun Sedulur 16 dengan petak kebun, labu, tomat, gembor, koin, dan Shiba penjaga"
+              artworkClassName="w-60 sm:w-72 md:w-full max-w-[290px] h-auto object-contain drop-shadow-[0_12px_18px_rgba(24,24,27,0.12)] select-none"
+              stats={[
+                { value: '3×3', label: 'Petak Kebun' },
+                { value: '60×', label: 'Maks. Mutasi' },
+                { value: '2×', label: 'Bonus Minggu' }
+              ]}
+              steps={[
+                'Beli bibit di Lapak Bibit (makin mahal makin lama panen), tanam di petak kosong, lalu siram untuk mempercepat tumbuh dan memicu mutasi acak.',
+                'Klik langsung Shiba di depan kandang untuk memberi makan (50 Coin, +4 jam Siaga, maks 2×/hari) agar tanaman Legenda & Mythic terkunci dari pencuri.',
+                'Kunjungi kebun teman: klik tanaman tumbuh untuk memberi pupuk (+25 Coin), atau cabut tanaman matang (1×/24 jam, nonaktif 02:00–08:00 WIB) untuk masuk ke Gudang.'
+              ]}
+              scoringTiers={[
+                { condition: 'Mutasi Kristal', points: '10× jual' },
+                { condition: 'Mutasi Emas', points: '15× jual' },
+                { condition: 'Mutasi Legenda', points: '30× jual' },
+                { condition: 'Mutasi Mythic', points: '60× jual' },
+                { condition: 'Mutasi Baru', points: '+300 poin' },
+                { condition: 'Quest Harian', points: 's.d. +300/hr' }
+              ]}
+              scoringNote="Peluang mutasi dasar 10%, +5% jika mood Shiba >= 70%, dan +10% jika diberi pupuk teman (maks 25%). Bonus Hari Minggu menggandakan hasil panen serta hadiah Quest (2×)."
+              startLabel="Mulai Berkebun"
+              onStart={() => setStarted(true)}
+              onBack={onBack}
+            />
+          </main>
+        </div>
       </div>
     );
   }
