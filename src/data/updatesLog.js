@@ -1,5 +1,32 @@
 export const UPDATES_LOG = [
   {
+    id: 'upd-055',
+    date: '25 Desember 2026',
+    version: 'v2.11.0',
+    category: 'Fitur Baru',
+    title: 'Mini-Game Kebun Sedulur 16 dengan Mutasi Langka, Shiba Penjaga & Lencana ScoreBoard',
+    commit: 'latest',
+    summary: 'Menambahkan mini-game santai Kebun Sedulur 16 berpetak 3×3 lengkap dengan aset cat air .webp, 4 tingkat mutasi acak (Kristal, Emas, Legenda, Mythic), Gudang penyimpanan hasil panen dan curian, kunjungan kebun teman, Shiba penjaga yang berlari menghalau pencuri, Bonus Hari Minggu 2×, serta lencana pamer interaktif di ScoreBoard.',
+    changes: [
+      'Menghadirkan kebun 3×3 penuh dengan 6 bibit berjenjang (makin mahal makin lama panen), animasi tanaman tertiup angin dari pangkal tanah, dan Bonus Hari Minggu 2× untuk panen serta Quest Harian.',
+      'Menambahkan 4 tingkat mutasi acak (Kristal, Emas, Legenda, Mythic) beserta kartu pamer yang bisa diunduh sebagai PNG dan dipasangkan sebagai lencana klik di papan ScoreBoard.',
+      'Menambahkan mode kunjungan langsung (klik tanaman tumbuh untuk memberi pupuk +25 Coin, klik tanaman matang untuk mencuri 1×/24 jam masuk ke Gudang), jam tenang 02:00–08:00 WIB, serta anjing Shiba penjaga yang bisa diberi makan (4 jam Siaga, maks 2×/hari) dan berlari meninggalkan pos untuk menggonggong pencuri.'
+    ],
+    docs: {
+      files: [
+        'src/data/kebun_schema.sql',
+        'src/lib/kebunLogic.js',
+        'src/components/KebunGame.jsx',
+        'src/components/GameDashboard.jsx',
+        'src/components/ScoreBoard.jsx',
+        'src/styles/global.css',
+        'tests/kebun.test.mjs',
+        'public/games/kebun/*.webp'
+      ],
+      notes: 'Menggunakan tabel Supabase kebun_alumni, kebun_logs, dan kolom alumni.skor_kebun.'
+    }
+  },
+  {
     id: 'upd-054',
     date: '18 Desember 2026',
     version: 'v2.10.2',

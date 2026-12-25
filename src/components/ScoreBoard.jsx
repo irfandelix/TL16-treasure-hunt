@@ -6,6 +6,7 @@ import RedactedText from './RedactedText';
 import StoryShareButton from './StoryShareButton';
 import { getLocalAvatarConfig } from '../lib/avatarHelper';
 import { buildNeighborsLadder } from '../lib/storyCardGenerator';
+import { CROP_SPRITES, getMutationById, getSeedById } from '../lib/kebunLogic';
 
 const IconCrown = ({ className = 'w-5 h-5' }) => (
   <svg
@@ -75,6 +76,7 @@ function getTotalScore(person, isMonopoliUnlocked, isWerewolfUnlocked, isUnoUnlo
   return (
     (person.skor_peta || 0) +
     (person.skor_muka || 0) +
+    (person.skor_kebun || 0) +
     (isMonopoliUnlocked ? (person.skor_monopoli || 0) : 0) +
     (isWerewolfUnlocked ? (person.skor_werewolf || 0) : 0) +
     (isUnoUnlocked ? (person.skor_uno || 0) : 0) +
@@ -85,6 +87,7 @@ function getTotalScore(person, isMonopoliUnlocked, isWerewolfUnlocked, isUnoUnlo
 function getCategoryScore(person, sortKey, isMonopoliUnlocked, isWerewolfUnlocked, isUnoUnlocked = false, isAthleteUnlocked = false) {
   if (sortKey === 'peta') return person.skor_peta || 0;
   if (sortKey === 'muka') return person.skor_muka || 0;
+  if (sortKey === 'kebun') return person.skor_kebun || 0;
   if (sortKey === 'monopoli') return isMonopoliUnlocked ? (person.skor_monopoli || 0) : 0;
   if (sortKey === 'werewolf') return isWerewolfUnlocked ? (person.skor_werewolf || 0) : 0;
   if (sortKey === 'uno') return isUnoUnlocked ? (person.skor_uno || 0) : 0;
@@ -105,7 +108,8 @@ export function computeCategoryAwards(
 
   const specs = [
     { id: 'peta', title: 'Paling Hafal Jogja', field: 'skor_peta', categoryLabel: 'Peta' },
-    { id: 'muka', title: 'Paling Hafal Wajah Angkatan', field: 'skor_muka', categoryLabel: 'Foto' }
+    { id: 'muka', title: 'Paling Hafal Wajah Angkatan', field: 'skor_muka', categoryLabel: 'Foto' },
+    { id: 'kebun', title: 'Penjaga Kebun TL 16', field: 'skor_kebun', categoryLabel: 'Kebun' }
   ];
   if (isMonopoliUnlocked) {
     specs.push({ id: 'monopoli', title: 'Sultan Kampus', field: 'skor_monopoli', categoryLabel: 'Monopoli' });
@@ -156,6 +160,8 @@ export default function ScoreBoard({ currentNim = '', currentAvatarConfig = null
   const [isWerewolfUnlocked, setIsWerewolfUnlocked] = useState(false);
   const [isUnoUnlocked, setIsUnoUnlocked] = useState(false);
   const [isAthleteUnlocked, setIsAthleteUnlocked] = useState(false);
+  const [kebunShowcaseMap, setKebunShowcaseMap] = useState({});
+  const [activeShowcase, setActiveShowcase] = useState(null);
   const [isPublicMonopoliUnlocked, setIsPublicMonopoliUnlocked] = useState(false);
   const [isPublicWerewolfUnlocked, setIsPublicWerewolfUnlocked] = useState(false);
   const [isPublicUnoUnlocked, setIsPublicUnoUnlocked] = useState(false);
@@ -200,7 +206,12 @@ export default function ScoreBoard({ currentNim = '', currentAvatarConfig = null
 
       let alumniRes = await supabase
         .from('alumni')
-        .select('nim, nama, skor_peta, skor_muka, skor_monopoli, skor_werewolf, skor_uno, skor_athlete, avatar_config');
+        .select('nim, nama, skor_peta, skor_muka, skor_kebun, skor_monopoli, skor_werewolf, skor_uno, skor_athlete, avatar_config');
+      if (alumniRes.error) {
+        alumniRes = await supabase
+          .from('alumni')
+          .select('nim, nama, skor_peta, skor_muka, skor_monopoli, skor_werewolf, skor_uno, skor_athlete, avatar_config');
+      }
       if (alumniRes.error) {
         alumniRes = await supabase
           .from('alumni')
@@ -215,6 +226,20 @@ export default function ScoreBoard({ currentNim = '', currentAvatarConfig = null
 
       if (alumniRes.data) {
         setAlumni(alumniRes.data);
+      }
+
+      const { data: showcaseRows } = await supabase
+        .from('kebun_alumni')
+        .select('nim, showcase')
+        .not('showcase', 'is', null);
+      if (Array.isArray(showcaseRows)) {
+        const map = {};
+        showcaseRows.forEach((r) => {
+          if (r.showcase?.seedId && r.showcase?.mutationId) {
+            map[r.nim] = r.showcase;
+          }
+        });
+        setKebunShowcaseMap(map);
       }
       setErrorMsg('');
     } catch (error) {
@@ -240,7 +265,8 @@ export default function ScoreBoard({ currentNim = '', currentAvatarConfig = null
     const list = [
       { id: 'total', label: 'Total Skor' },
       { id: 'peta', label: 'Peta' },
-      { id: 'muka', label: 'Foto' }
+      { id: 'muka', label: 'Foto' },
+      { id: 'kebun', label: 'Kebun' }
     ];
     if (isMonopoliUnlocked) {
       list.push({ id: 'monopoli', label: 'Monopoli' });
@@ -388,7 +414,8 @@ export default function ScoreBoard({ currentNim = '', currentAvatarConfig = null
   const renderScoreBreakdown = (person, centered = false) => {
     const items = [
       { key: 'peta', label: 'Peta', value: person.skor_peta || 0 },
-      { key: 'muka', label: 'Foto', value: person.skor_muka || 0 }
+      { key: 'muka', label: 'Foto', value: person.skor_muka || 0 },
+      { key: 'kebun', label: 'Kebun', value: person.skor_kebun || 0 }
     ];
     if (isMonopoliUnlocked) {
       items.push({ key: 'monopoli', label: 'Monopoli', value: person.skor_monopoli || 0 });
@@ -447,6 +474,35 @@ export default function ScoreBoard({ currentNim = '', currentAvatarConfig = null
               Kamu
             </span>
           )}
+          {kebunShowcaseMap[person.nim] && (() => {
+            const sc = kebunShowcaseMap[person.nim];
+            const seed = getSeedById(sc.seedId);
+            const mut = getMutationById(sc.mutationId);
+            if (!seed || !mut) return null;
+            return (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActiveShowcase({
+                    seed,
+                    mut,
+                    ownerName: shouldReveal ? revealedName : 'Alumni TL 2016'
+                  });
+                }}
+                style={{
+                  background: mut.badgeBg,
+                  color: mut.textColor,
+                  borderColor: mut.id === 'mythic' ? '#FBBF24' : 'transparent'
+                }}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border shadow-sm hover:opacity-90 shrink-0"
+                title={`Lihat pameran ${seed.name} ${mut.label}`}
+              >
+                <span>{seed.name.split(' ')[0]}</span>
+                <span>{mut.label}</span>
+              </button>
+            );
+          })()}
         </div>
         <div className="text-xs font-mono text-zinc-600 mt-0.5">
           NIM {displayNim}
@@ -911,6 +967,47 @@ export default function ScoreBoard({ currentNim = '', currentAvatarConfig = null
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {activeShowcase && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => { if (e.target === e.currentTarget) setActiveShowcase(null); }}
+          className="fixed inset-0 z-50 bg-zinc-950/65 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm bg-[#FBF8F1] border border-[#DED8CA] rounded-2xl p-6 text-center shadow-2xl">
+            <div
+              className="font-mono text-[11px] font-bold"
+              style={{ color: activeShowcase.mut.solidBg || activeShowcase.mut.badgeBg }}
+            >
+              Pameran Kebun Sedulur 16
+            </div>
+            <h3 className="text-xl font-bold text-zinc-900 mt-1">
+              {activeShowcase.seed.name} {activeShowcase.mut.label}
+            </h3>
+            <div className="w-36 h-36 mx-auto my-4 rounded-full bg-[#FEF3C7] border border-[#D6CBB6] flex items-center justify-center p-4">
+              <img
+                src={CROP_SPRITES[activeShowcase.seed.id]}
+                alt={`${activeShowcase.seed.name} ${activeShowcase.mut.label}`}
+                className={`max-w-full max-h-full object-contain ${activeShowcase.mut.cls}`}
+              />
+            </div>
+            <div className="font-mono text-xs font-bold text-zinc-900">
+              Nilai Jual {(activeShowcase.seed.sell * activeShowcase.mut.mult).toLocaleString('id-ID')} Coin ({activeShowcase.mut.mult}×)
+            </div>
+            <p className="text-xs text-zinc-600 mt-1">
+              Milik {activeShowcase.ownerName}
+            </p>
+            <button
+              type="button"
+              onClick={() => setActiveShowcase(null)}
+              className="mt-4 w-full min-h-[42px] rounded-lg bg-[#14532D] hover:bg-[#166534] text-white text-xs font-bold"
+            >
+              Tutup
+            </button>
+          </div>
         </div>
       )}
     </section>

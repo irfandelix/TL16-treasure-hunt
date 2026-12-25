@@ -39,6 +39,7 @@ const MonopoliBoard = lazy(() => import('./MonopoliBoard'));
 const DosenKillerGame = lazy(() => import('./DosenKillerGame'));
 const UnoBrutalGame = lazy(() => import('./UnoBrutalGame'));
 const MagicalAthleteGame = lazy(() => import('./MagicalAthleteGame'));
+const KebunGame = lazy(() => import('./KebunGame'));
 const UpdatesPage = lazy(() => import('./UpdatesPage'));
 
 const LoadingScreen = ({ label = 'Memuat halaman permainan...' }) => (
@@ -99,10 +100,20 @@ const IconFlag = () => (
   </svg>
 );
 
+const IconSprout = () => (
+  <svg aria-hidden="true" className="w-5 h-5 text-[#14532D] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M7 20h10" />
+    <path d="M12 20v-8" />
+    <path d="M12 12c0-4-3-7-7-7 0 4 3 7 7 7z" />
+    <path d="M12 12c0-4 3-7 7-7 0 4-3 7-7 7z" />
+  </svg>
+);
+
 const ALLOWED_VIEWS = [
   'dashboard',
   'map',
   'face',
+  'kebun',
   'kapsul',
   'wheel',
   'monopoli',
@@ -941,6 +952,13 @@ export default function GameDashboard() {
 
   if (activeView === 'map') return renderSubView(TreasureHunt);
   if (activeView === 'face') return renderSubView(FaceGame);
+  if (activeView === 'kebun') {
+    return (
+      <Suspense fallback={<LoadingScreen label="Membuka Kebun Sedulur 16..." />}>
+        <KebunGame user={user} onBack={() => navigateToView('dashboard')} />
+      </Suspense>
+    );
+  }
   if (activeView === 'kapsul') {
     if (!canOpenKapsul) {
       return renderAccessDenied(
@@ -1613,6 +1631,30 @@ export default function GameDashboard() {
                     className="w-full sm:w-auto min-h-[46px] bg-[#14532D] hover:bg-[#166534] py-2.5 px-5 rounded-xl font-bold text-white text-sm transition-colors"
                   >
                     Mulai Tebak Foto
+                  </button>
+                </div>
+              </article>
+
+              <article className="p-6 flex flex-col justify-between gap-5 md:col-span-2 md:border-t md:border-l-0 border-[#E5DFD2]">
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <IconSprout />
+                      <h3 className="text-lg font-bold text-zinc-900">Kebun Sedulur 16</h3>
+                    </div>
+                    <span className="text-xs font-mono font-semibold text-[#14532D]">3×3 Petak · Mutasi</span>
+                  </div>
+                  <p className="text-zinc-600 text-sm leading-relaxed max-w-2xl">
+                    Tanam bibit, rawat Shiba penjaga (4 jam Siaga), panen mutasi langka (Kristal, Emas, Legenda, Mythic) untuk dipamerkan di ScoreBoard, serta kunjungi kebun teman untuk memberi pupuk atau mencuri hasil panen.
+                  </p>
+                </div>
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => navigateToView('kebun')}
+                    className="w-full sm:w-auto min-h-[46px] bg-[#14532D] hover:bg-[#166534] py-2.5 px-5 rounded-xl font-bold text-white text-sm transition-colors"
+                  >
+                    Buka Kebun
                   </button>
                 </div>
               </article>
