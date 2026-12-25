@@ -752,7 +752,7 @@ export default function KebunGame({ user, avatarConfig = null, onBack }) {
             <SoloGamePrepScreen
               title="Kebun Sedulur 16"
               subtitle="Rawat kebun 3×3 bergaya cat air bersama teman seangkatan Teknik Lingkungan 2016. Picu mutasi langka, jaga dengan Shiba, dan pamerkan hasil panenmu di ScoreBoard."
-              artworkSrc="/games/kebun/kebun-prep-icon.webp"
+              artworkSrc="/games/kebun/kebun-prep-icon.png"
               artworkAlt="Ilustrasi ikon Kebun Sedulur 16 dengan petak kebun, labu, tomat, gembor, koin, dan Shiba penjaga"
               artworkClassName="w-60 sm:w-72 md:w-full max-w-[290px] h-auto object-contain drop-shadow-[0_12px_18px_rgba(24,24,27,0.12)] select-none"
               stats={[

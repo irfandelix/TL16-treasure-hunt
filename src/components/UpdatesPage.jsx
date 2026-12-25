@@ -37,6 +37,12 @@ const SECRET_MODE_RULES = [
     pattern:
       'public/games/athletes[^,]*|public/games/magical-athlete\\.webp|src/pages/lock/magical-athlete\\.astro|/lock/magical-athlete|magical-athlete|Magical Athlete TL 2016|Magical Athlete TL16|Magical Athlete|MagicalAthleteGame(?:\\.jsx)?|athleteTrackMotion\\.js|athleteIso\\.js|athleteSfx\\.js|AthleteSkillVfx(?:\\.jsx)?|AthleteIsoScene(?:\\.jsx)?|AthleteGameHud(?:\\.jsx)?|tests/athleteIso\\.test\\.mjs|athlete_fx:[^,\\s]*|Stadion Eco-Olimpiade|athlete_rooms|athlete_players|athlete_schema\\.sql|scores_uno_athlete_schema\\.sql|athleteCharacters\\.js|Revisi Bab 5|skor_athlete|Pelari Tercepat|\\b5 Permainan\\b|hak Host [^,.]*',
   },
+  {
+    key: 'kebun',
+    widthClass: 'w-24',
+    pattern:
+      'public/games/kebun[^,\\s]*|Kebun Sedulur 16|KebunGame(?:\\.jsx)?|kebunLogic\\.js|kebun_schema\\.sql|kebun_alumni|kebun_logs|skor_kebun|tests/kebun\\.test\\.mjs|Shiba penjaga|Shiba|Gudang penyimpanan|Gudang|Lapak Bibit|Penjaga Kebun TL 16|Bonus Hari Minggu|Kristal|Emas|Legenda|Mythic|mutasi langka|mutasi acak|mutasi|02:00–08:00 WIB|jam tenang|mencuri|memberi pupuk|berkebun|kebun 3×3|kebun teman',
+  },
 ];
 
 function isPathLocked(filePath, unlockedModes) {
@@ -98,6 +104,7 @@ export default function UpdatesPage({ onBack }) {
     uno: false,
     wheel: false,
     athlete: false,
+    kebun: false,
     adminOnly: false,
   });
 
@@ -111,6 +118,7 @@ export default function UpdatesPage({ onBack }) {
         uno: true,
         wheel: true,
         athlete: true,
+        kebun: true,
         adminOnly: true,
       });
       return () => {
@@ -136,6 +144,7 @@ export default function UpdatesPage({ onBack }) {
           uno: resolveGameStage(data.uno_unlock_date, overrides.uno, now) === 'open',
           wheel: Boolean(data.wheel_unlock_date && now >= new Date(data.wheel_unlock_date).getTime()),
           athlete: resolveGameStage(comingSoonCfg.athlete_unlock_date, overrides.athlete, now) === 'open',
+          kebun: resolveGameStage(comingSoonCfg.kebun_unlock_date, overrides.kebun, now) === 'open',
           adminOnly: false,
         });
       } catch {
